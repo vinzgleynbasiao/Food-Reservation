@@ -175,6 +175,187 @@ test("invalid reservations are rejected by the server", async () => {
   }
 });
 
+test("admin menu changes persist and sold-out foods cannot be reserved", async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "food-reservation-menu-"));
+  const databasePath = path.join(directory, "reservations.sqlite");
+  let menuApp;
+  let menuServer;
+  let menuBaseUrl;
+  try {
+    menuApp = createReservationServer({ databasePath, adminPassword });
+    menuServer = menuApp.server;
+    await new Promise((resolve) => menuServer.listen(0, "127.0.0.1", resolve));
+    menuBaseUrl = `http://127.0.0.1:${menuServer.address().port}`;
+    const pngImage = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXioAAAAASUVORK5CYII=",
+      "base64"
+    );
+
+    const denied = await fetch(`${menuBaseUrl}/api/admin/menu`);
+    assert.equal(denied.status, 401);
+    const deniedCreate = await fetch(`${menuBaseUrl}/api/admin/menu`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Unauthorized Food",
+        price: 100,
+        unit: "pieces",
+        available: true,
+      }),
+    });
+    assert.equal(deniedCreate.status, 401);
+    const deniedUpload = await fetch(`${menuBaseUrl}/api/admin/menu/image`, {
+      method: "POST",
+      headers: { "Content-Type": "image/png" },
+      body: pngImage,
+    });
+    assert.equal(deniedUpload.status, 401);
+
+    const login = await fetch(`${menuBaseUrl}/api/admin/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: adminPassword }),
+    });
+    assert.equal(login.status, 200);
+    const cookie = login.headers.get("set-cookie").split(";")[0];
+    const adminHeaders = { Cookie: cookie, "Content-Type": "application/json" };
+
+    const invalidUpload = await fetch(`${menuBaseUrl}/api/admin/menu/image`, {
+      method: "POST",
+      headers: { Cookie: cookie, "Content-Type": "text/plain" },
+      body: "not an image",
+    });
+    assert.equal(invalidUpload.status, 415);
+    const mismatchedImage = await fetch(`${menuBaseUrl}/api/admin/menu/image`, {
+      method: "POST",
+      headers: { Cookie: cookie, "Content-Type": "image/png" },
+      body: Buffer.from("not a PNG image"),
+    });
+    assert.equal(mismatchedImage.status, 400);
+
+    const imageUpload = await fetch(`${menuBaseUrl}/api/admin/menu/image`, {
+      method: "POST",
+      headers: { Cookie: cookie, "Content-Type": "image/png" },
+      body: pngImage,
+    });
+    assert.equal(imageUpload.status, 201);
+    const uploadedImage = await imageUpload.json();
+    assert.match(uploadedImage.imageUrl, /^\/uploads\/[a-f0-9]{32}\.png$/);
+
+    const create = await fetch(`${menuBaseUrl}/api/admin/menu`, {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        name: "Test Special",
+        price: 250,
+        unit: "trays",
+        img: uploadedImage.imageUrl,
+        available: true,
+      }),
+    });
+    assert.equal(create.status, 201);
+    const created = await create.json();
+
+    const update = await fetch(`${menuBaseUrl}/api/admin/menu/${created.id}`, {
+      method: "PUT",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        name: "Test Special",
+        price: 300,
+        unit: "trays",
+        img: uploadedImage.imageUrl,
+        available: false,
+      }),
+    });
+    assert.equal(update.status, 200);
+    assert.equal((await update.json()).available, false);
+
+    const publicMenu = await fetch(`${menuBaseUrl}/api/menu`);
+    const publicItems = await publicMenu.json();
+    const soldOutItem = publicItems.find((item) => item.id === created.id);
+    assert.equal(soldOutItem.price, 300);
+    assert.equal(soldOutItem.img, uploadedImage.imageUrl);
+    assert.equal(soldOutItem.available, false);
+
+    const soldOutReservation = await fetch(`${menuBaseUrl}/api/reservations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        customer: "Test Customer",
+        contact: "09123456789",
+        date: "2099-12-31",
+        location: "Test Venue",
+        guests: 2,
+        paymentMethod: "GCash",
+        policyAccepted: true,
+        foods: [{ name: "Test Special", quantity: 1 }],
+      }),
+    });
+    assert.equal(soldOutReservation.status, 409);
+
+    const availableUpdate = await fetch(`${menuBaseUrl}/api/admin/menu/${created.id}`, {
+      method: "PUT",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        name: "Test Special",
+        price: 300,
+        unit: "trays",
+        img: uploadedImage.imageUrl,
+        available: true,
+      }),
+    });
+    assert.equal(availableUpdate.status, 200);
+
+    const pricedReservation = await fetch(`${menuBaseUrl}/api/reservations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        customer: "Test Customer",
+        contact: "09123456789",
+        date: "2099-12-31",
+        location: "Test Venue",
+        guests: 2,
+        paymentMethod: "GCash",
+        policyAccepted: true,
+        foods: [{ name: "Test Special", quantity: 2 }],
+      }),
+    });
+    assert.equal(pricedReservation.status, 201);
+    assert.equal((await pricedReservation.json()).total, 600);
+
+    await new Promise((resolve) => menuServer.close(resolve));
+    menuApp.closeDatabase();
+    menuApp = null;
+    menuServer = null;
+
+    menuApp = createReservationServer({ databasePath, adminPassword });
+    menuServer = menuApp.server;
+    await new Promise((resolve) => menuServer.listen(0, "127.0.0.1", resolve));
+    menuBaseUrl = `http://127.0.0.1:${menuServer.address().port}`;
+    const persistedMenu = await fetch(`${menuBaseUrl}/api/menu`);
+    const persistedItems = await persistedMenu.json();
+    assert.deepEqual(
+      persistedItems.find((item) => item.id === created.id),
+      {
+        id: created.id,
+        name: "Test Special",
+        price: 300,
+        unit: "trays",
+        img: uploadedImage.imageUrl,
+        available: true,
+      }
+    );
+    const persistedImage = await fetch(`${menuBaseUrl}${uploadedImage.imageUrl}`);
+    assert.equal(persistedImage.status, 200);
+    assert.equal(persistedImage.headers.get("content-type"), "image/png");
+    assert.deepEqual(Buffer.from(await persistedImage.arrayBuffer()), pngImage);
+  } finally {
+    if (menuServer?.listening) await new Promise((resolve) => menuServer.close(resolve));
+    if (menuApp) menuApp.closeDatabase();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("reservations persist in SQLite after the server restarts", async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "food-reservation-test-"));
   const databasePath = path.join(directory, "reservations.sqlite");

@@ -5,12 +5,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const ROOT = __dirname;
-const MENU = JSON.parse(fs.readFileSync(path.join(ROOT, "menu.json"), "utf8"));
+const INITIAL_MENU = JSON.parse(fs.readFileSync(path.join(ROOT, "menu.json"), "utf8"));
 const ACCESS_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const MAX_LOGIN_ATTEMPTS = 5;
 const MAX_BODY_BYTES = 64 * 1024;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const POLICY_VERSION = "2026-11-30-v1";
 const PAYMENT_METHODS = new Set(["GCash", "Bank Transfer", "Cash at Counter"]);
 const PAYMENT_INSTRUCTIONS = {
@@ -54,7 +55,7 @@ function jsonResponse(response, status, value, headers = {}) {
 
 async function readJsonBody(request) {
   if (!request.headers["content-type"]?.includes("application/json")) {
-    throw new HttpError(415, "Send reservation data as JSON.");
+    throw new HttpError(415, "Send data as JSON.");
   }
   let size = 0;
   const chunks = [];
@@ -70,6 +71,40 @@ async function readJsonBody(request) {
   } catch {
     throw new HttpError(400, "Request body must be valid JSON.");
   }
+}
+
+async function readImageBody(request) {
+  const contentType = request.headers["content-type"]?.split(";")[0].trim().toLowerCase();
+  if (!["image/jpeg", "image/png", "image/webp"].includes(contentType)) {
+    throw new HttpError(415, "Upload a PNG, JPEG, or WebP image.");
+  }
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > MAX_IMAGE_BYTES) {
+      throw new HttpError(413, "Images must be 5 MB or smaller.");
+    }
+    chunks.push(chunk);
+  }
+  const image = Buffer.concat(chunks);
+  let detectedType = "";
+  if (image.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
+    detectedType = "image/png";
+  } else if (image.length >= 3 && image[0] === 255 && image[1] === 216 && image[2] === 255) {
+    detectedType = "image/jpeg";
+  } else if (image.length >= 12 && image.toString("ascii", 0, 4) === "RIFF" &&
+      image.toString("ascii", 8, 12) === "WEBP") {
+    detectedType = "image/webp";
+  }
+  if (detectedType !== contentType) {
+    throw new HttpError(400, "The image file does not match its file type.");
+  }
+  return {
+    contentType,
+    extension: { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[contentType],
+    image,
+  };
 }
 
 function requiredText(value, field, maxLength) {
@@ -94,7 +129,56 @@ function manilaToday() {
   return `${values.year}-${values.month}-${values.day}`;
 }
 
-function validateReservation(input) {
+function validateMenuItem(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new HttpError(400, "Menu item details are required.");
+  }
+  const name = requiredText(input.name, "Food name", 120);
+  const price = Number(input.price);
+  if (!Number.isSafeInteger(price) || price < 1) {
+    throw new HttpError(400, "Price must be a positive whole number.");
+  }
+  const unit = requiredText(input.unit, "Unit", 40);
+  const img = input.img === undefined || input.img === null ? "" : input.img;
+  if (typeof img !== "string" || img.trim().length > 2048) {
+    throw new HttpError(400, "Image URL must be 2048 characters or fewer.");
+  }
+  const imageUrl = img.trim();
+  if (imageUrl && !/^\/uploads\/[a-f0-9]{32}\.(?:jpg|png|webp)$/.test(imageUrl)) {
+    let parsedImageUrl;
+    try {
+      parsedImageUrl = new URL(imageUrl);
+    } catch {
+      throw new HttpError(400, "Image URL must be a valid HTTP or HTTPS URL.");
+    }
+    if (!["http:", "https:"].includes(parsedImageUrl.protocol)) {
+      throw new HttpError(400, "Image URL must be a valid HTTP or HTTPS URL.");
+    }
+  }
+  if (input.available !== undefined && typeof input.available !== "boolean") {
+    throw new HttpError(400, "Availability must be true or false.");
+  }
+  return {
+    name,
+    price,
+    unit,
+    img: imageUrl,
+    available: input.available !== false,
+  };
+}
+
+function menuItemFromRow(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    price: row.price,
+    unit: row.unit,
+    img: row.img,
+    available: Boolean(row.available),
+  };
+}
+
+function validateReservation(input, menuItems) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new HttpError(400, "Reservation details are required.");
   }
@@ -131,7 +215,7 @@ function validateReservation(input) {
     throw new HttpError(400, "Select at least one menu item.");
   }
 
-  const menuByName = new Map(MENU.map((item) => [item.name, item]));
+  const menuByName = new Map(menuItems.map((item) => [item.name, item]));
   const selectedNames = new Set();
   const foods = input.foods.map((selected) => {
     if (!selected || typeof selected.name !== "string") {
@@ -141,6 +225,9 @@ function validateReservation(input) {
     const quantity = Number(selected.quantity);
     if (!menuItem || !Number.isInteger(quantity) || quantity < 1 || quantity > 10000) {
       throw new HttpError(400, "A selected menu item or quantity is invalid.");
+    }
+    if (!menuItem.available) {
+      throw new HttpError(409, `${menuItem.name} is sold out. Refresh the menu and choose another item.`);
     }
     if (selectedNames.has(menuItem.name)) {
       throw new HttpError(400, "Each menu item can only be selected once.");
@@ -234,6 +321,11 @@ function createReservationServer(options = {}) {
   if (databasePath !== ":memory:") {
     fs.mkdirSync(path.dirname(databasePath), { recursive: true });
   }
+  const imageDirectory = options.imageDirectory || path.join(
+    databasePath === ":memory:" ? path.join(ROOT, "data") : path.dirname(databasePath),
+    "food-images"
+  );
+  fs.mkdirSync(imageDirectory, { recursive: true });
   const database = new DatabaseSync(databasePath);
   database.exec(`
     CREATE TABLE IF NOT EXISTS reservations (
@@ -270,6 +362,26 @@ function createReservationServer(options = {}) {
   for (const [column, definition] of migrations) {
     if (!reservationColumns.has(column)) {
       database.exec(`ALTER TABLE reservations ADD COLUMN ${column} ${definition}`);
+    }
+  }
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS menu_items (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+      price INTEGER NOT NULL,
+      unit TEXT NOT NULL,
+      img TEXT NOT NULL DEFAULT '',
+      available INTEGER NOT NULL DEFAULT 1 CHECK (available IN (0, 1))
+    );
+  `);
+  const menuItemCount = database.prepare("SELECT COUNT(*) AS count FROM menu_items").get().count;
+  if (menuItemCount === 0) {
+    const insertMenuItem = database.prepare(`
+      INSERT INTO menu_items (name, price, unit, img, available)
+      VALUES (?, ?, ?, ?, 1)
+    `);
+    for (const item of INITIAL_MENU) {
+      insertMenuItem.run(item.name, item.price, item.unit, item.img || "");
     }
   }
 
@@ -350,7 +462,8 @@ function createReservationServer(options = {}) {
         return jsonResponse(response, 200, { ok: true });
       }
       if (request.method === "GET" && url.pathname === "/api/menu") {
-        return jsonResponse(response, 200, MENU);
+        const rows = database.prepare("SELECT * FROM menu_items ORDER BY id").all();
+        return jsonResponse(response, 200, rows.map(menuItemFromRow));
       }
       if (request.method === "GET" && url.pathname === "/api/payment-instructions") {
         return jsonResponse(response, 200, {
@@ -360,7 +473,9 @@ function createReservationServer(options = {}) {
       }
       if (request.method === "POST" && url.pathname === "/api/reservations") {
         validateSameOrigin(request);
-        const reservation = validateReservation(await readJsonBody(request));
+        const menuItems = database.prepare("SELECT * FROM menu_items ORDER BY id")
+          .all().map(menuItemFromRow);
+        const reservation = validateReservation(await readJsonBody(request), menuItems);
         let row;
         for (let attempt = 0; attempt < 5; attempt += 1) {
           const bytes = randomBytes(10);
@@ -460,6 +575,69 @@ function createReservationServer(options = {}) {
         const rows = database.prepare("SELECT * FROM reservations ORDER BY id DESC").all();
         return jsonResponse(response, 200, rows.map(reservationFromRow));
       }
+      if (request.method === "GET" && url.pathname === "/api/admin/menu") {
+        if (!getAdminSession(request)) {
+          return jsonResponse(response, 401, { error: "Admin login required." });
+        }
+        const rows = database.prepare("SELECT * FROM menu_items ORDER BY id").all();
+        return jsonResponse(response, 200, rows.map(menuItemFromRow));
+      }
+      if (request.method === "POST" && url.pathname === "/api/admin/menu/image") {
+        validateSameOrigin(request);
+        if (!getAdminSession(request)) {
+          return jsonResponse(response, 401, { error: "Admin login required." });
+        }
+        const { image, extension } = await readImageBody(request);
+        const fileName = `${randomBytes(16).toString("hex")}.${extension}`;
+        await fs.promises.writeFile(path.join(imageDirectory, fileName), image, { flag: "wx" });
+        return jsonResponse(response, 201, { imageUrl: `/uploads/${fileName}` });
+      }
+      if (request.method === "POST" && url.pathname === "/api/admin/menu") {
+        validateSameOrigin(request);
+        if (!getAdminSession(request)) {
+          return jsonResponse(response, 401, { error: "Admin login required." });
+        }
+        const item = validateMenuItem(await readJsonBody(request));
+        try {
+          const result = database.prepare(`
+            INSERT INTO menu_items (name, price, unit, img, available)
+            VALUES (?, ?, ?, ?, ?)
+          `).run(item.name, item.price, item.unit, item.img, Number(item.available));
+          const row = database.prepare("SELECT * FROM menu_items WHERE id = ?")
+            .get(Number(result.lastInsertRowid));
+          return jsonResponse(response, 201, menuItemFromRow(row));
+        } catch (error) {
+          if (error.code === "ERR_SQLITE_CONSTRAINT_UNIQUE") {
+            throw new HttpError(409, "A food with that name already exists.");
+          }
+          throw error;
+        }
+      }
+      const menuItemMatch = url.pathname.match(/^\/api\/admin\/menu\/(\d+)$/);
+      if (request.method === "PUT" && menuItemMatch) {
+        validateSameOrigin(request);
+        if (!getAdminSession(request)) {
+          return jsonResponse(response, 401, { error: "Admin login required." });
+        }
+        const item = validateMenuItem(await readJsonBody(request));
+        const id = Number(menuItemMatch[1]);
+        const existing = database.prepare("SELECT id FROM menu_items WHERE id = ?").get(id);
+        if (!existing) return jsonResponse(response, 404, { error: "Menu item not found." });
+        try {
+          database.prepare(`
+            UPDATE menu_items
+            SET name = ?, price = ?, unit = ?, img = ?, available = ?
+            WHERE id = ?
+          `).run(item.name, item.price, item.unit, item.img, Number(item.available), id);
+          const row = database.prepare("SELECT * FROM menu_items WHERE id = ?").get(id);
+          return jsonResponse(response, 200, menuItemFromRow(row));
+        } catch (error) {
+          if (error.code === "ERR_SQLITE_CONSTRAINT_UNIQUE") {
+            throw new HttpError(409, "A food with that name already exists.");
+          }
+          throw error;
+        }
+      }
       const depositConfirmationMatch =
         url.pathname.match(/^\/api\/admin\/reservations\/(\d+)\/confirm-deposit$/);
       if (request.method === "POST" && depositConfirmationMatch) {
@@ -483,6 +661,31 @@ function createReservationServer(options = {}) {
       }
       if (url.pathname.startsWith("/api/")) {
         return jsonResponse(response, 404, { error: "API endpoint not found." });
+      }
+      const uploadedImageMatch = url.pathname.match(/^\/uploads\/([a-f0-9]{32}\.(?:jpg|png|webp))$/);
+      if (request.method === "GET" && uploadedImageMatch) {
+        const filePath = path.join(imageDirectory, uploadedImageMatch[1]);
+        let image;
+        try {
+          image = await fs.promises.readFile(filePath);
+        } catch (error) {
+          if (error.code === "ENOENT") {
+            return jsonResponse(response, 404, { error: "Image not found." });
+          }
+          throw error;
+        }
+        const contentType = {
+          ".jpg": "image/jpeg",
+          ".png": "image/png",
+          ".webp": "image/webp",
+        }[path.extname(filePath)];
+        response.writeHead(200, {
+          "Cache-Control": "public, max-age=31536000, immutable",
+          "Content-Type": contentType,
+          "X-Content-Type-Options": "nosniff",
+        });
+        response.end(image);
+        return;
       }
       if (request.method === "GET") {
         const files = {

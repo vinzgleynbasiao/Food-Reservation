@@ -9,66 +9,117 @@
 
 </head> 
 <body> 
-<header>
-<h1>Welcome to Fork It, Book It!🍴</h1>
-<h1>FOOD RESERVATION</h1> 
-<p>Delicious Filipino Food for Every Celebration</p> 
+<header class="site-header">
+<a class="brand" href="#" onclick="showPage('home');return false;" aria-label="Fork It, Book It! home">
+<span class="brand-mark" aria-hidden="true">F!</span>
+<span><strong>Fork It, Book It!</strong><small>Filipino food for every gathering</small></span>
+</a>
+<p class="header-note">Make room for good food and good company.</p>
 </header> 
-<nav> 
-<button onclick="showPage('home')">Home</button> 
-<button onclick="showPage('menu')">Food Menu</button> 
-<button onclick="showPage('orders')">My Orders</button> 
-<button onclick="showPage('admin')">Admin</button>
+<nav class="site-nav" aria-label="Main navigation">
+<div class="nav-inner">
+<button type="button" class="nav-link active" data-page="home" aria-current="page" onclick="showPage('home')">Home</button>
+<button type="button" class="nav-link" data-page="menu" onclick="showPage('menu')">Food Menu</button>
+<button type="button" class="nav-link" data-page="orders" onclick="showPage('orders')">My Reservation</button>
+<button type="button" class="nav-link" data-page="admin" onclick="showPage('admin')">Admin</button>
+</div>
 </nav> 
-<section id="home" class="page active" style="padding:0"> 
+<section id="home" class="page active">
 <div class="hero"> 
-<h2>Make Every Celebration Special with Food Worth Remembering!</h2> 
-<p>Every Bite Tells a Story. Every Feast Creates a Memory.</p> 
-<button onclick="showPage('menu')">Explore Our Menu</button> 
+<div class="hero-content">
+<p class="eyebrow">Filipino favorites for your next celebration</p>
+<h2>Gather around something <span>delicious.</span></h2>
+<p>Choose the dishes you love, plan your order, and reserve a meal for the people who matter.</p>
+<div class="hero-actions">
+<button type="button" class="button-primary" onclick="showPage('menu')">Explore the menu <span aria-hidden="true">→</span></button>
+<button type="button" class="button-secondary" onclick="showPage('orders')">Look up a reservation</button>
+</div>
+<p class="hero-note">See menu prices and your estimated deposit before you submit.</p>
+</div>
 </div> 
+<section class="home-details">
+<div class="home-intro">
+<p class="eyebrow">Good food brings everyone together</p>
+<h2>Make planning your gathering feel simple.</h2>
+<p>Build your menu at your own pace. Your choices and estimated total stay clear from menu to reservation.</p>
+</div>
+<div class="benefit-grid">
+<article class="benefit-card">
+<span class="benefit-number">01</span>
+<h3>Choose your favorites</h3>
+<p>Browse Filipino dishes, view prices, and select the quantities that fit your gathering.</p>
+</article>
+<article class="benefit-card">
+<span class="benefit-number">02</span>
+<h3>Know what to expect</h3>
+<p>Review your order total and the 50% deposit amount before you send a reservation.</p>
+</article>
+<article class="benefit-card">
+<span class="benefit-number">03</span>
+<h3>Keep your booking handy</h3>
+<p>No account is needed. Use your reservation access code to check your booking later.</p>
+</article>
+</div>
+<div class="home-callout">
+<div><h3>Ready to plan your table?</h3><p>Start with the menu and put together an order for your occasion.</p></div>
+<button type="button" class="button-primary" onclick="showPage('menu')">Start with the menu <span aria-hidden="true">→</span></button>
+</div>
+</section>
 </section> 
 <section id="menu" class="page"> 
-<h2>Our Filipino Food Menu</h2> 
-<p style="text-align:center;margin-bottom:20px">Choose your favorite 
-Filipino dishes.</p> 
+<div class="page-heading">
+<p class="eyebrow">Made for sharing</p>
+<h2>Find your celebration favorites</h2>
+<p>Choose your dishes and quantities. Your estimated total updates as you build your menu.</p>
+</div>
 <div class="food-grid" id="foodGrid"></div> 
 <div class="total"> 
-Estimated Total: <span id="menuTotal">₱0.00</span> 
+<div><span class="total-label">Your menu estimate</span><span id="menuTotal">₱0.00</span></div>
+<p>Review your selections and deposit estimate before submitting.</p>
 </div> 
-<div style="text-align:center"> 
-<button onclick="showPage('home')">Back</button> 
-<button onclick="reviewOrder()">Next</button> 
+<div class="page-actions">
+<button type="button" class="button-secondary" onclick="showPage('home')">Back to home</button>
+<button type="button" class="button-primary" onclick="reviewOrder()">Review your order <span aria-hidden="true">→</span></button>
 </div> 
 </section> 
 <section id="review" class="page"> 
-<h2>Review Your Food Orders</h2> 
+<div class="page-heading">
+<p class="eyebrow">Step 1 of 2</p>
+<h2>Take a look at your order</h2>
+<p>Check your dish selections and estimated deposit before adding your event details.</p>
+</div>
 <div class="summary"> 
 <div id="reviewItems"></div> 
 <div class="total">
-Total: <span id="reviewTotal">₱0.00</span>
-<p>50% deposit to confirm: <span id="reviewDeposit">₱0.00</span></p>
+<div><span class="total-label">Estimated total</span><span id="reviewTotal">₱0.00</span></div>
+<p>50% deposit to confirm your reservation: <strong id="reviewDeposit">₱0.00</strong></p>
 </div>
 </div> 
-<div style="text-align:center"> 
-<button onclick="showPage('menu')">Back to Menu</button> 
-<button onclick="showPage('reservation')">Continue</button> 
+<div class="page-actions">
+<button type="button" class="button-secondary" onclick="showPage('menu')">Back to menu</button>
+<button type="button" class="button-primary" onclick="showPage('reservation')">Add event details <span aria-hidden="true">→</span></button>
 </div> 
 </section> 
 <section id="reservation" class="page"> 
-<h2>Reservation Details</h2> 
-<form id="bookingForm"> 
-<label>Full Name</label> 
-<input id="customer" required> 
-<label>Contact Number</label> 
-<input id="contact" type="tel" required> 
-<label>Event Date</label> 
-<input id="eventDate" type="date" required> 
-<label>Event Location</label> 
-<input id="location" required> 
-<label>Number of Guests</label> 
-<input id="guests" type="number" min="1" required> 
-<label>Additional Requests</label> 
-<textarea id="requests" rows="3"></textarea> 
+<div class="page-heading">
+<p class="eyebrow">Step 2 of 2</p>
+<h2>Tell us about your gathering</h2>
+<p>Share your event details so the restaurant can review your reservation request.</p>
+</div>
+<form id="bookingForm" class="reservation-form">
+<div class="form-section">
+<h3>Your details</h3>
+<div class="form-grid">
+<div><label for="customer">Full name</label><input id="customer" autocomplete="name" required></div>
+<div><label for="contact">Contact number</label><input id="contact" type="tel" autocomplete="tel" required></div>
+<div><label for="eventDate">Event date</label><input id="eventDate" type="date" required></div>
+<div><label for="guests">Number of guests</label><input id="guests" type="number" min="1" required></div>
+<div class="form-field-wide"><label for="location">Event location</label><input id="location" autocomplete="street-address" required></div>
+<div class="form-field-wide"><label for="requests">Additional requests <span class="optional-label">Optional</span></label><textarea id="requests" rows="3" placeholder="Share any helpful details about your event or order."></textarea></div>
+</div>
+</div>
+<div class="form-section">
+<h3>Payment preference</h3>
 <label for="paymentMethod">Payment Method</label>
 <select id="paymentMethod" required onchange="showPaymentInstructions()">
 <option value="">Choose a payment method</option>
@@ -92,11 +143,13 @@ Total: <span id="reviewTotal">₱0.00</span>
 </dl>
 </section>
 <div class="total"> 
-Estimated Total: <span id="reservationTotal">₱0.00</span> 
-<p>50% deposit to confirm: <span id="reservationDeposit">₱0.00</span></p>
+<div><span class="total-label">Estimated total</span><span id="reservationTotal">₱0.00</span></div>
+<p>50% deposit to confirm: <strong id="reservationDeposit">₱0.00</strong></p>
 </div> 
+</div>
 <div class="reservation-policy">
-<h3>Reservation Policy</h3>
+<h3>Before you submit</h3>
+<p>Please review the deposit and cancellation terms for your reservation.</p>
 <ul>
 <li>A 50% deposit is required to secure your reservation. It remains pending until the restaurant verifies payment.</li>
 <li>The deposit is non-refundable if you cancel after it has been paid.</li>
@@ -109,61 +162,98 @@ I have read and agree to the reservation policy.
 </label>
 </div>
 <p id="bookingMessage" role="status" aria-live="polite"></p>
-<div style="text-align:center"> 
-<button type="button" onclick="showPage('review')">Back</button> 
-<button type="submit">Submit Reservation</button> 
+<div class="page-actions">
+<button type="button" class="button-secondary" onclick="showPage('review')">Back to order</button>
+<button type="submit" class="button-primary">Send reservation request <span aria-hidden="true">→</span></button>
 </div> 
 </form> 
 </section> 
 <section id="orders" class="page"> 
-<h2>My Orders</h2> 
+<div class="page-heading">
+<p class="eyebrow">Your booking, when you need it</p>
+<h2>Check your reservation</h2>
+<p>Enter the access code from your confirmation to view your booking or request a cancellation.</p>
+</div>
 <form id="reservationLookupForm" onsubmit="lookupReservation(event)">
-<label for="accessCodeInput">Reservation Access Code</label>
+<label for="accessCodeInput">Reservation access code</label>
 <input id="accessCodeInput" type="text" minlength="10" maxlength="10"
        pattern="[A-HJ-NP-Z2-9]{10}" autocomplete="off" autocapitalize="characters"
        spellcheck="false" required>
 <p>Enter the code you received after booking. No account or login is needed.</p>
-<p>Keep your reservation code to look up your booking or cancel it.</p>
-<button type="submit">Find Reservation</button>
+<button type="submit" class="button-primary">Find my reservation <span aria-hidden="true">→</span></button>
 </form>
 <div id="reservationConfirmation" class="empty" hidden>
-<h3>Reservation submitted</h3>
-<p>Save this access code to look up your reservation. Your booking is not confirmed until the deposit is verified by the restaurant.</p>
+<p class="eyebrow">Request received</p>
+<h3>Your reservation request is in.</h3>
+<p>Save this access code to look up your booking. Your reservation is pending until the restaurant verifies your deposit.</p>
 <p><strong>Your access code: <code id="reservationCode"></code></strong></p>
 <p><strong>50% deposit due:</strong> <span id="confirmationDeposit"></span></p>
 </div>
 <p id="accessMessage" role="status" aria-live="polite"></p>
 <div id="orderList"></div> 
-<div style="text-align:center;margin-top:20px"> 
-<button onclick="showPage('menu')">Order Again</button> 
-<button onclick="showPage('home')">Home</button> 
+<div class="page-actions">
+<button type="button" class="button-secondary" onclick="showPage('home')">Home</button>
+<button type="button" class="button-primary" onclick="showPage('menu')">Browse the menu</button>
 </div> 
 </section> 
 <section id="admin" class="page">
-<h2>Admin Reservations</h2>
+<div class="page-heading"><p class="eyebrow">Restaurant tools</p><h2>Admin dashboard</h2></div>
 <div id="adminLoginPanel">
-<p style="text-align:center">Sign in to view customer reservations.</p>
+<p class="form-intro">Sign in to manage reservations and the food menu.</p>
 <form id="adminLoginForm">
 <label for="adminPassword">Admin Password</label>
 <input id="adminPassword" type="password" autocomplete="current-password" required>
-<div style="text-align:center">
+<div class="page-actions">
 <button type="submit">Log In</button>
 </div>
 <p id="adminLoginMessage" role="status" aria-live="polite"></p>
 </form>
 </div>
 <div id="adminDashboard" hidden>
-<div style="text-align:center">
-<button type="button" onclick="loadAdminReservations()">Refresh Reservations</button>
-<button type="button" onclick="logoutAdmin()">Log Out</button>
+<div class="page-actions admin-actions">
+<button type="button" class="button-secondary" onclick="loadAdminReservations()">Refresh reservations</button>
+<button type="button" class="button-secondary" onclick="logoutAdmin()">Log out</button>
 </div>
 <p id="adminDashboardMessage" role="status" aria-live="polite"></p>
 <div id="adminReservationList"></div>
+<section class="admin-menu-manager">
+<h3>Manage Food Menu</h3>
+<p>Add foods or edit existing details. Uncheck availability and save to mark an item sold out.</p>
+<p id="adminMenuMessage" role="status" aria-live="polite"></p>
+<form id="adminMenuForm">
+<h4>Add Food</h4>
+<label for="newFoodName">Food Name</label>
+<input id="newFoodName" name="name" maxlength="120" required>
+<label for="newFoodPrice">Price (₱)</label>
+<input id="newFoodPrice" name="price" type="number" min="1" step="1" required>
+<label for="newFoodUnit">Unit (e.g. trays, kilos, pieces)</label>
+<input id="newFoodUnit" name="unit" maxlength="40" required>
+<label for="newFoodImage">Image URL (optional)</label>
+<input id="newFoodImage" name="img" type="text" maxlength="2048"
+ placeholder="Paste an image URL or upload an image below">
+<label for="newFoodImageFile">Or upload an image</label>
+<input id="newFoodImageFile" name="imageFile" type="file" accept="image/png,image/jpeg,image/webp">
+<p>PNG, JPEG, or WebP; maximum 5 MB.</p>
+<img class="admin-menu-preview" alt="Food image preview" hidden>
+<label class="availability-toggle">
+<input name="available" type="checkbox" checked>
+Available to customers
+</label>
+<div class="center"><button type="submit">Add Food</button></div>
+</form>
+<div id="adminMenuList"></div>
+</section>
 </div>
 </section>
-<footer> 
-<h3>FOOD RESERVATION</h3> 
-<p>Delicious Food. Unforgettable Moments. Celebrations Worth Remembering.</p> 
+<footer class="site-footer">
+<div class="footer-inner">
+<div><a class="footer-brand" href="#" onclick="showPage('home');return false;">Fork It, Book It!</a><p>Filipino food for the moments that bring us together.</p></div>
+<div class="footer-links">
+<button type="button" onclick="showPage('menu')">Explore the menu</button>
+<button type="button" onclick="showPage('orders')">Check a reservation</button>
+</div>
+<p class="footer-note">Reservations remain pending until the restaurant verifies the 50% deposit.</p>
+</div>
 </footer> 
 <script> 
 const foods = [];
@@ -180,6 +270,13 @@ function showPage(id){
 document.querySelectorAll(".page").forEach(p=>p.classList.remove("active")
 ); 
  document.getElementById(id).classList.add("active"); 
+ const navPage=id==="review"||id==="reservation"?"menu":id;
+ document.querySelectorAll(".nav-link").forEach(button=>{
+  const active=button.dataset.page===navPage;
+  button.classList.toggle("active",active);
+  if(active)button.setAttribute("aria-current","page");
+  else button.removeAttribute("aria-current");
+ });
  if(id==="orders") displayOrders(document.getElementById("accessCodeInput").value);
  if(id==="admin") checkAdminSession();
  window.scrollTo(0,0); 
@@ -187,7 +284,7 @@ document.querySelectorAll(".page").forEach(p=>p.classList.remove("active")
 let paymentDetails={instructions:{},accounts:{}};
 async function apiRequest(url,options={}) {
  const headers={...(options.headers||{})};
- if(options.body) headers["Content-Type"]="application/json";
+ if(typeof options.body==="string") headers["Content-Type"]="application/json";
  const response=await fetch(url,{...options,headers,credentials:"same-origin"});
  let data={};
  try{data=await response.json();}catch(error){}
@@ -201,18 +298,22 @@ async function apiRequest(url,options={}) {
 function renderMenu(){ 
  document.getElementById("foodGrid").innerHTML=foods.map((f,i)=>` 
  <div class="food-card"> 
- <img src="${f.img}" alt="${escapeHTML(f.name)}" 
+ ${f.img?`<img src="${escapeHTML(f.img)}" alt="${escapeHTML(f.name)}"
 onerror="this.style.display='none'"> 
+ `:""}
  <h3>${escapeHTML(f.name)}</h3> 
- <p>${money(f.price)} / ${f.unit}</p> 
- <input type="number" min="0" step="1" value="0" id="qty${i}" 
-oninput="calculateTotal()" placeholder="Enter quantity"> 
+ <p>${money(f.price)} / ${escapeHTML(f.unit)}</p>
+ ${f.available
+  ?`<input type="number" min="0" step="1" value="0" id="qty${i}"
+oninput="calculateTotal()" placeholder="Enter quantity" aria-label="Quantity for ${escapeHTML(f.name)}">`
+  :'<p class="sold-out" role="status">SOLD OUT</p>'}
  </div>`).join(""); 
 } 
 async function loadMenu(){
  const grid=document.getElementById("foodGrid");
  try{
-  foods.push(...await apiRequest("/api/menu"));
+  const menu=await apiRequest("/api/menu");
+  foods.splice(0,foods.length,...menu);
   renderMenu();
  }catch(error){
   grid.textContent=error.message;
@@ -251,6 +352,7 @@ function showPaymentInstructions(){
 function collectFoods(){ 
  selectedFoods=[]; 
  foods.forEach((f,i)=>{ 
+ if(!f.available)return;
  let quantity=Number(document.getElementById("qty"+i).value)||0; 
  if(quantity>0){ 
  selectedFoods.push({...f,quantity,subtotal:quantity*f.price}); 
@@ -320,7 +422,8 @@ document.getElementById("bookingForm").addEventListener("submit",async function(
  });
  this.reset(); 
  foods.forEach((f,i)=>{ 
- document.getElementById("qty"+i).value=0; 
+  const quantityInput=document.getElementById("qty"+i);
+  if(quantityInput)quantityInput.value=0;
  }); 
  calculateTotal(); 
  document.getElementById("reservationCode").textContent=order.accessCode;
@@ -399,7 +502,7 @@ async function checkAdminSession(){
  try{
   await apiRequest("/api/admin/session");
   setAdminAuthenticated(true);
-  await loadAdminReservations();
+  await Promise.all([loadAdminReservations(),loadAdminMenu()]);
  }catch(error){
   setAdminAuthenticated(false);
   document.getElementById("adminLoginMessage").textContent=
@@ -417,7 +520,7 @@ document.getElementById("adminLoginForm").addEventListener("submit",async functi
   });
   this.reset();
   setAdminAuthenticated(true);
-  await loadAdminReservations();
+  await Promise.all([loadAdminReservations(),loadAdminMenu()]);
  }catch(error){
   message.textContent=error.message;
  }
@@ -441,6 +544,133 @@ async function loadAdminReservations(){
   }
  }
 }
+function adminMenuItemHtml(item){
+ return `
+ <form class="admin-menu-item" data-menu-id="${Number(item.id)}">
+  <h4>${escapeHTML(item.name)}</h4>
+  <label>Food Name</label>
+  <input name="name" maxlength="120" value="${escapeHTML(item.name)}" required>
+  <label>Price (₱)</label>
+  <input name="price" type="number" min="1" step="1" value="${Number(item.price)}" required>
+  <label>Unit</label>
+  <input name="unit" maxlength="40" value="${escapeHTML(item.unit)}" required>
+  <label>Image URL (optional)</label>
+  <input name="img" type="text" maxlength="2048" value="${escapeHTML(item.img)}"
+   placeholder="Paste an image URL or upload an image below">
+  <label>Or upload an image</label>
+  <input name="imageFile" type="file" accept="image/png,image/jpeg,image/webp">
+  <p>PNG, JPEG, or WebP; maximum 5 MB.</p>
+  <img class="admin-menu-preview" src="${escapeHTML(item.img)}"
+   alt="Food image preview" ${item.img?"":"hidden"} onerror="this.hidden=true">
+  <label class="availability-toggle">
+   <input name="available" type="checkbox" ${item.available?"checked":""}>
+   Available to customers (uncheck to mark sold out)
+  </label>
+  <button type="submit">Save Changes</button>
+ </form>`;
+}
+async function loadAdminMenu(){
+ const list=document.getElementById("adminMenuList");
+ const message=document.getElementById("adminMenuMessage");
+ message.textContent="";
+ try{
+  const items=await apiRequest("/api/admin/menu");
+  list.innerHTML=items.length
+   ?items.map(adminMenuItemHtml).join("")
+   :'<div class="empty"><p>No foods yet. Add one above.</p></div>';
+ }catch(error){
+  list.textContent=error.message;
+ }
+}
+function menuItemFromForm(form){
+ const values=new FormData(form);
+ return {
+  name:values.get("name"),
+  price:Number(values.get("price")),
+  unit:values.get("unit"),
+  img:values.get("img"),
+  available:values.get("available")==="on"
+ };
+}
+async function uploadMenuImage(form,fileInput){
+ const file=fileInput.files[0];
+ if(!file)return;
+ const message=document.getElementById("adminMenuMessage");
+ form.dataset.imageUploading="true";
+ fileInput.disabled=true;
+ message.textContent="Uploading image...";
+ try{
+  const result=await apiRequest("/api/admin/menu/image",{method:"POST",body:file});
+  form.querySelector('input[name="img"]').value=result.imageUrl;
+  const preview=form.querySelector(".admin-menu-preview");
+  preview.src=result.imageUrl;
+  preview.hidden=false;
+  message.textContent="Image uploaded. Save the food to apply it.";
+ }catch(error){
+  fileInput.value="";
+  message.textContent=error.message;
+ }finally{
+  delete form.dataset.imageUploading;
+  fileInput.disabled=false;
+ }
+}
+function handleMenuImageChange(event){
+ const fileInput=event.target;
+ if(!fileInput.matches('input[name="imageFile"]'))return;
+ void uploadMenuImage(fileInput.form,fileInput);
+}
+function previewMenuImage(event){
+ const imageInput=event.target;
+ if(!imageInput.matches('input[name="img"]'))return;
+ const preview=imageInput.form.querySelector(".admin-menu-preview");
+ preview.src=imageInput.value.trim();
+ preview.hidden=!preview.src;
+}
+document.getElementById("adminMenuForm").addEventListener("change",handleMenuImageChange);
+document.getElementById("adminMenuList").addEventListener("change",handleMenuImageChange);
+document.getElementById("adminMenuForm").addEventListener("input",previewMenuImage);
+document.getElementById("adminMenuList").addEventListener("input",previewMenuImage);
+document.getElementById("adminMenuForm").addEventListener("submit",async function(event){
+ event.preventDefault();
+ const message=document.getElementById("adminMenuMessage");
+ message.textContent="";
+ if(this.dataset.imageUploading==="true"){
+  message.textContent="Wait for the image upload to finish.";
+  return;
+ }
+ try{
+  await apiRequest("/api/admin/menu",{
+   method:"POST",
+   body:JSON.stringify(menuItemFromForm(this))
+  });
+  this.reset();
+  await Promise.all([loadAdminMenu(),loadMenu()]);
+  message.textContent="Food added to the menu.";
+ }catch(error){
+  message.textContent=error.message;
+ }
+});
+document.getElementById("adminMenuList").addEventListener("submit",async function(event){
+ const form=event.target.closest(".admin-menu-item");
+ if(!form)return;
+ event.preventDefault();
+ const message=document.getElementById("adminMenuMessage");
+ message.textContent="";
+ if(form.dataset.imageUploading==="true"){
+  message.textContent="Wait for the image upload to finish.";
+  return;
+ }
+ try{
+  await apiRequest(`/api/admin/menu/${encodeURIComponent(form.dataset.menuId)}`,{
+   method:"PUT",
+   body:JSON.stringify(menuItemFromForm(form))
+  });
+  await Promise.all([loadAdminMenu(),loadMenu()]);
+  message.textContent="Food details saved.";
+ }catch(error){
+  message.textContent=error.message;
+ }
+});
 async function confirmDeposit(id){
  const message=document.getElementById("adminDashboardMessage");
  message.textContent="";
