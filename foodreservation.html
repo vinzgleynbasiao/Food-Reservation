@@ -64,6 +64,24 @@
 <div><h3>Ready to plan your table?</h3><p>Start with the menu and put together an order for your occasion.</p></div>
 <button type="button" class="button-primary" onclick="showPage('menu')">Start with the menu <span aria-hidden="true">→</span></button>
 </div>
+<section class="customer-faq" aria-labelledby="faqHeading">
+<div class="page-heading">
+<p class="eyebrow">Good to know</p>
+<h2 id="faqHeading">A few things before you book</h2>
+</div>
+<details>
+<summary>When is my reservation confirmed?</summary>
+<p>Your request stays pending until the restaurant verifies your 50% deposit. You can check its status later with your reservation access code.</p>
+</details>
+<details>
+<summary>Can I cancel or change my reservation?</summary>
+<p>You can cancel a pending reservation using its access code. After the deposit is confirmed, the reservation cannot be cancelled on this site; contact the restaurant about changes.</p>
+</details>
+<details>
+<summary>Do I need to create an account?</summary>
+<p>No account is needed. Keep your reservation access code so you can look up your booking.</p>
+</details>
+</section>
 </section>
 </section> 
 <section id="menu" class="page"> 
@@ -72,7 +90,13 @@
 <h2>Find your celebration favorites</h2>
 <p>Choose your dishes and quantities. Your estimated total updates as you build your menu.</p>
 </div>
+<div class="menu-controls">
+<label for="menuSearch">Search the menu</label>
+<input id="menuSearch" type="search" placeholder="Try pancit, chicken, or dessert" oninput="filterMenu()">
+<label class="filter-toggle"><input id="availableOnly" type="checkbox" onchange="filterMenu()"> Show available dishes only</label>
+</div>
 <div class="food-grid" id="foodGrid"></div> 
+<div id="menuEmptyState" class="empty" hidden>No dishes match those filters. Try another search.</div>
 <div class="total"> 
 <div><span class="total-label">Your menu estimate</span><span id="menuTotal">₱0.00</span></div>
 <p>Review your selections and deposit estimate before submitting.</p>
@@ -81,6 +105,14 @@
 <button type="button" class="button-secondary" onclick="showPage('home')">Back to home</button>
 <button type="button" class="button-primary" onclick="reviewOrder()">Review your order <span aria-hidden="true">→</span></button>
 </div> 
+<aside id="menuCart" class="menu-cart" aria-live="polite" hidden>
+<div class="menu-cart-summary">
+<strong><span id="menuCartCount">0</span> menu items selected</strong>
+<span>Estimated total <strong id="menuCartTotal">₱0.00</strong></span>
+<small>50% deposit estimate: <span id="menuCartDeposit">₱0.00</span></small>
+</div>
+<button type="button" class="button-primary" onclick="reviewOrder()">Review order <span aria-hidden="true">→</span></button>
+</aside>
 </section> 
 <section id="review" class="page"> 
 <div class="page-heading">
@@ -297,7 +329,7 @@ async function apiRequest(url,options={}) {
 }
 function renderMenu(){ 
  document.getElementById("foodGrid").innerHTML=foods.map((f,i)=>` 
- <div class="food-card"> 
+ <div class="food-card" data-food-name="${escapeHTML(f.name.toLowerCase())}" data-available="${f.available}">
  ${f.img?`<img src="${escapeHTML(f.img)}" alt="${escapeHTML(f.name)}"
 onerror="this.style.display='none'"> 
  `:""}
@@ -308,7 +340,20 @@ onerror="this.style.display='none'">
 oninput="calculateTotal()" placeholder="Enter quantity" aria-label="Quantity for ${escapeHTML(f.name)}">`
   :'<p class="sold-out" role="status">SOLD OUT</p>'}
  </div>`).join(""); 
+ filterMenu();
 } 
+function filterMenu(){
+ const query=document.getElementById("menuSearch").value.trim().toLowerCase();
+ const availableOnly=document.getElementById("availableOnly").checked;
+ let visibleItems=0;
+ document.querySelectorAll("#foodGrid .food-card").forEach(card=>{
+  const matchesName=card.dataset.foodName.includes(query);
+  const matchesAvailability=!availableOnly||card.dataset.available==="true";
+  card.hidden=!matchesName||!matchesAvailability;
+  if(!card.hidden)visibleItems+=1;
+ });
+ document.getElementById("menuEmptyState").hidden=visibleItems>0;
+}
 async function loadMenu(){
  const grid=document.getElementById("foodGrid");
  try{
@@ -364,6 +409,11 @@ function calculateTotal(){
  collectFoods(); 
  let total=selectedFoods.reduce((s,f)=>s+f.subtotal,0); 
  document.getElementById("menuTotal").textContent=money(total); 
+ document.getElementById("menuCartCount").textContent=String(selectedFoods.length);
+ document.getElementById("menuCartTotal").textContent=money(total);
+ document.getElementById("menuCartDeposit").textContent=money(total/2);
+ document.getElementById("menuCart").hidden=selectedFoods.length===0;
+ document.getElementById("menu").classList.toggle("has-selection",selectedFoods.length>0);
 } 
 function reviewOrder(){ 
  collectFoods(); 
