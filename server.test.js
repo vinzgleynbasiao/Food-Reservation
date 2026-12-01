@@ -1,0 +1,272 @@
+const assert = require("node:assert/strict");
+const { after, before, test } = require("node:test");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { DatabaseSync } = require("node:sqlite");
+const { createReservationServer } = require("./server");
+
+const adminPassword = "test-admin-password-2026";
+let app;
+let baseUrl;
+let server;
+
+before(async () => {
+  app = createReservationServer({ databasePath: ":memory:", adminPassword });
+  server = app.server;
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  baseUrl = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  await new Promise((resolve, reject) => {
+    server.close((error) => error ? reject(error) : resolve());
+  });
+  app.closeDatabase();
+});
+
+test("customer reservations use a server-priced menu and can be retrieved by access code", async () => {
+  const response = await fetch(`${baseUrl}/api/reservations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      customer: "Test Customer",
+      contact: "09123456789",
+      date: "2099-12-31",
+      location: "Test Venue",
+      guests: 10,
+      requests: "",
+      paymentMethod: "GCash",
+      policyAccepted: true,
+      foods: [{ name: "Pancit Bihon", quantity: 2, price: 1 }],
+    }),
+  });
+  assert.equal(response.status, 201);
+  const reservation = await response.json();
+  assert.match(reservation.accessCode, /^[A-HJ-NP-Z2-9]{10}$/);
+  assert.equal(reservation.total, 900);
+  assert.equal(reservation.depositAmount, 450);
+  assert.equal(reservation.paymentStatus, "Pending Deposit");
+  assert.equal(reservation.foods[0].price, 450);
+
+  const lookup = await fetch(`${baseUrl}/api/reservations/${reservation.accessCode.toLowerCase()}`);
+  assert.equal(lookup.status, 200);
+  assert.equal((await lookup.json()).customer, "Test Customer");
+
+  const missing = await fetch(`${baseUrl}/api/reservations/AAAAAAAAAA`);
+  assert.equal(missing.status, 404);
+
+  const cancel = await fetch(`${baseUrl}/api/reservations/${reservation.accessCode}`, {
+    method: "DELETE",
+  });
+  assert.equal(cancel.status, 200);
+  assert.equal((await cancel.json()).status, "Cancelled");
+});
+
+test("payment instructions include blank editable account details by method", async () => {
+  const response = await fetch(`${baseUrl}/api/payment-instructions`);
+  assert.equal(response.status, 200);
+  const paymentDetails = await response.json();
+  assert.equal(paymentDetails.accounts.GCash.accountName, "");
+  assert.equal(paymentDetails.accounts.GCash.accountNumber, "");
+  assert.equal(paymentDetails.accounts["Bank Transfer"].bankName, "");
+  assert.equal(paymentDetails.accounts["Bank Transfer"].accountName, "");
+  assert.equal(paymentDetails.accounts["Bank Transfer"].accountNumber, "");
+  assert.equal(paymentDetails.instructions.GCash, "");
+  assert.equal(paymentDetails.instructions["Bank Transfer"], "");
+  assert.ok(paymentDetails.instructions["Cash at Counter"]);
+});
+
+test("only an authenticated admin can list reservations; admin can log out", async () => {
+  const create = await fetch(`${baseUrl}/api/reservations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      customer: "Admin Test Customer",
+      contact: "09123456789",
+      date: "2099-12-31",
+      location: "Test Venue",
+      guests: 4,
+      paymentMethod: "Bank Transfer",
+      policyAccepted: true,
+      foods: [{ name: "Pancit Bihon", quantity: 1 }],
+    }),
+  });
+  const createdReservation = await create.json();
+  const denied = await fetch(`${baseUrl}/api/admin/reservations`);
+  assert.equal(denied.status, 401);
+
+  const badLogin = await fetch(`${baseUrl}/api/admin/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: "wrong-password" }),
+  });
+  assert.equal(badLogin.status, 401);
+
+  const login = await fetch(`${baseUrl}/api/admin/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: adminPassword }),
+  });
+  assert.equal(login.status, 200);
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+
+  const reservations = await fetch(`${baseUrl}/api/admin/reservations`, {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(reservations.status, 200);
+  assert.equal((await reservations.json()).length, 2);
+
+  const confirm = await fetch(
+    `${baseUrl}/api/admin/reservations/${createdReservation.id}/confirm-deposit`,
+    { method: "POST", headers: { Cookie: cookie } }
+  );
+  assert.equal(confirm.status, 200);
+  const confirmedReservation = await confirm.json();
+  assert.equal(confirmedReservation.status, "Confirmed");
+  assert.equal(confirmedReservation.paymentStatus, "Deposit Paid");
+  assert.ok(confirmedReservation.depositPaidAt);
+
+  const duplicateConfirmation = await fetch(
+    `${baseUrl}/api/admin/reservations/${createdReservation.id}/confirm-deposit`,
+    { method: "POST", headers: { Cookie: cookie } }
+  );
+  assert.equal(duplicateConfirmation.status, 409);
+
+  const cancelConfirmed = await fetch(
+    `${baseUrl}/api/reservations/${createdReservation.accessCode}`,
+    { method: "DELETE" }
+  );
+  assert.equal(cancelConfirmed.status, 409);
+
+  const logout = await fetch(`${baseUrl}/api/admin/logout`, {
+    method: "POST",
+    headers: { Cookie: cookie },
+  });
+  assert.equal(logout.status, 200);
+  const deniedAfterLogout = await fetch(`${baseUrl}/api/admin/reservations`, {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(deniedAfterLogout.status, 401);
+});
+
+test("invalid reservations are rejected by the server", async () => {
+  const validReservation = {
+      customer: "Test Customer",
+      contact: "09123456789",
+      date: "2099-12-31",
+      location: "Test Venue",
+      guests: 10,
+      paymentMethod: "GCash",
+      policyAccepted: true,
+      foods: [{ name: "Unknown dish", quantity: 1 }],
+  };
+  for (const reservation of [
+    { ...validReservation, foods: [{ name: "Unknown dish", quantity: 1 }] },
+    { ...validReservation, paymentMethod: "Cryptocurrency" },
+    { ...validReservation, policyAccepted: false },
+  ]) {
+    const response = await fetch(`${baseUrl}/api/reservations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(reservation),
+    });
+    assert.equal(response.status, 400);
+  }
+});
+
+test("reservations persist in SQLite after the server restarts", async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "food-reservation-test-"));
+  const databasePath = path.join(directory, "reservations.sqlite");
+  let firstApp;
+  let firstServer;
+  let secondApp;
+  let secondServer;
+  try {
+    firstApp = createReservationServer({ databasePath, adminPassword });
+    firstServer = firstApp.server;
+    await new Promise((resolve) => firstServer.listen(0, "127.0.0.1", resolve));
+    const response = await fetch(`http://127.0.0.1:${firstServer.address().port}/api/reservations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        customer: "Persistent Customer",
+        contact: "09123456789",
+        date: "2099-12-31",
+        location: "Test Venue",
+        guests: 5,
+        paymentMethod: "Cash at Counter",
+        policyAccepted: true,
+        foods: [{ name: "Pancit Bihon", quantity: 1 }],
+      }),
+    });
+    const reservation = await response.json();
+    await new Promise((resolve) => firstServer.close(resolve));
+    firstApp.closeDatabase();
+    firstApp = null;
+
+    secondApp = createReservationServer({ databasePath, adminPassword });
+    secondServer = secondApp.server;
+    await new Promise((resolve) => secondServer.listen(0, "127.0.0.1", resolve));
+    const lookup = await fetch(
+      `http://127.0.0.1:${secondServer.address().port}/api/reservations/${reservation.accessCode}`
+    );
+    assert.equal(lookup.status, 200);
+    assert.equal((await lookup.json()).customer, "Persistent Customer");
+  } finally {
+    if (firstServer?.listening) await new Promise((resolve) => firstServer.close(resolve));
+    if (firstApp) firstApp.closeDatabase();
+    if (secondServer?.listening) await new Promise((resolve) => secondServer.close(resolve));
+    if (secondApp) secondApp.closeDatabase();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("existing reservations databases are migrated without losing bookings", async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "food-reservation-migration-"));
+  const databasePath = path.join(directory, "reservations.sqlite");
+  const database = new DatabaseSync(databasePath);
+  database.exec(`
+    CREATE TABLE reservations (
+      id INTEGER PRIMARY KEY,
+      access_code TEXT NOT NULL UNIQUE,
+      customer TEXT NOT NULL,
+      contact TEXT NOT NULL,
+      event_date TEXT NOT NULL,
+      location TEXT NOT NULL,
+      guests INTEGER NOT NULL,
+      requests TEXT NOT NULL,
+      foods_json TEXT NOT NULL,
+      total INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'Pending',
+      created_at TEXT NOT NULL
+    );
+    INSERT INTO reservations
+      (access_code, customer, contact, event_date, location, guests,
+       requests, foods_json, total, status, created_at)
+    VALUES
+      ('OLDACCESS1', 'Existing Customer', '09123456789', '2099-12-31',
+       'Existing Venue', 5, '', '[]', 1000, 'Pending', '2026-01-01T00:00:00.000Z');
+  `);
+  database.close();
+
+  let migratedApp;
+  let migratedServer;
+  try {
+    migratedApp = createReservationServer({ databasePath, adminPassword });
+    migratedServer = migratedApp.server;
+    await new Promise((resolve) => migratedServer.listen(0, "127.0.0.1", resolve));
+    const response = await fetch(
+      `http://127.0.0.1:${migratedServer.address().port}/api/reservations/OLDACCESS1`
+    );
+    assert.equal(response.status, 200);
+    const reservation = await response.json();
+    assert.equal(reservation.customer, "Existing Customer");
+    assert.equal(reservation.depositAmount, 0);
+    assert.equal(reservation.paymentStatus, "Not recorded");
+  } finally {
+    if (migratedServer?.listening) await new Promise((resolve) => migratedServer.close(resolve));
+    if (migratedApp) migratedApp.closeDatabase();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

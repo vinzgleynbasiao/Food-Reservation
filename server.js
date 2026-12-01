@@ -1,0 +1,533 @@
+const { createServer } = require("node:http");
+const { randomBytes, createHash, timingSafeEqual } = require("node:crypto");
+const { DatabaseSync } = require("node:sqlite");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const ROOT = __dirname;
+const MENU = JSON.parse(fs.readFileSync(path.join(ROOT, "menu.json"), "utf8"));
+const ACCESS_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const MAX_LOGIN_ATTEMPTS = 5;
+const MAX_BODY_BYTES = 64 * 1024;
+const POLICY_VERSION = "2026-11-30-v1";
+const PAYMENT_METHODS = new Set(["GCash", "Bank Transfer", "Cash at Counter"]);
+const PAYMENT_INSTRUCTIONS = {
+  "GCash": process.env.GCASH_PAYMENT_INSTRUCTIONS || "",
+  "Bank Transfer": process.env.BANK_TRANSFER_PAYMENT_INSTRUCTIONS || "",
+  "Cash at Counter": process.env.CASH_AT_COUNTER_INSTRUCTIONS ||
+    "Pay the 50% deposit at the restaurant counter and provide your reservation access code.",
+};
+const PAYMENT_ACCOUNTS = {
+  "GCash": {
+    accountName: process.env.GCASH_ACCOUNT_NAME?.trim() || "",
+    accountNumber: process.env.GCASH_ACCOUNT_NUMBER?.trim() || "",
+  },
+  "Bank Transfer": {
+    bankName: process.env.BANK_NAME?.trim() || "",
+    accountName: process.env.BANK_ACCOUNT_NAME?.trim() || "",
+    accountNumber: process.env.BANK_ACCOUNT_NUMBER?.trim() || "",
+  },
+};
+const MIME_TYPES = {
+  ".css": "text/css; charset=utf-8",
+  ".html": "text/html; charset=utf-8",
+};
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function jsonResponse(response, status, value, headers = {}) {
+  response.writeHead(status, {
+    "Cache-Control": "no-store",
+    "Content-Type": "application/json; charset=utf-8",
+    "X-Content-Type-Options": "nosniff",
+    ...headers,
+  });
+  response.end(JSON.stringify(value));
+}
+
+async function readJsonBody(request) {
+  if (!request.headers["content-type"]?.includes("application/json")) {
+    throw new HttpError(415, "Send reservation data as JSON.");
+  }
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) {
+      throw new HttpError(413, "Request is too large.");
+    }
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new HttpError(400, "Request body must be valid JSON.");
+  }
+}
+
+function requiredText(value, field, maxLength) {
+  if (typeof value !== "string") {
+    throw new HttpError(400, `${field} is required.`);
+  }
+  const text = value.trim();
+  if (!text || text.length > maxLength) {
+    throw new HttpError(400, `${field} must be between 1 and ${maxLength} characters.`);
+  }
+  return text;
+}
+
+function manilaToday() {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Manila",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function validateReservation(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new HttpError(400, "Reservation details are required.");
+  }
+  const customer = requiredText(input.customer, "Full name", 120);
+  const contact = requiredText(input.contact, "Contact number", 40);
+  const date = requiredText(input.date, "Event date", 10);
+  const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(date)
+    ? new Date(`${date}T00:00:00Z`)
+    : null;
+  if (!parsedDate || Number.isNaN(parsedDate.getTime()) ||
+      parsedDate.toISOString().slice(0, 10) !== date || date < manilaToday()) {
+    throw new HttpError(400, "Choose a valid event date that is today or later.");
+  }
+  const location = requiredText(input.location, "Event location", 200);
+  if (!PAYMENT_METHODS.has(input.paymentMethod)) {
+    throw new HttpError(400, "Choose a valid payment method.");
+  }
+  if (input.policyAccepted !== true) {
+    throw new HttpError(400, "You must accept the reservation policy.");
+  }
+  const guests = Number(input.guests);
+  if (!Number.isInteger(guests) || guests < 1 || guests > 10000) {
+    throw new HttpError(400, "Number of guests must be between 1 and 10000.");
+  }
+  if (input.requests !== undefined && input.requests !== null &&
+      typeof input.requests !== "string") {
+    throw new HttpError(400, "Additional requests must be text.");
+  }
+  const requests = input.requests ? input.requests.trim() : "";
+  if (requests.length > 2000) {
+    throw new HttpError(400, "Additional requests must be 2000 characters or fewer.");
+  }
+  if (!Array.isArray(input.foods) || input.foods.length === 0) {
+    throw new HttpError(400, "Select at least one menu item.");
+  }
+
+  const menuByName = new Map(MENU.map((item) => [item.name, item]));
+  const selectedNames = new Set();
+  const foods = input.foods.map((selected) => {
+    if (!selected || typeof selected.name !== "string") {
+      throw new HttpError(400, "A selected menu item is invalid.");
+    }
+    const menuItem = menuByName.get(selected.name);
+    const quantity = Number(selected.quantity);
+    if (!menuItem || !Number.isInteger(quantity) || quantity < 1 || quantity > 10000) {
+      throw new HttpError(400, "A selected menu item or quantity is invalid.");
+    }
+    if (selectedNames.has(menuItem.name)) {
+      throw new HttpError(400, "Each menu item can only be selected once.");
+    }
+    selectedNames.add(menuItem.name);
+    return {
+      name: menuItem.name,
+      price: menuItem.price,
+      unit: menuItem.unit,
+      quantity,
+      subtotal: menuItem.price * quantity,
+    };
+  });
+  const total = foods.reduce((sum, item) => sum + item.subtotal, 0);
+  if (!Number.isSafeInteger(total)) {
+    throw new HttpError(400, "Reservation total is too large.");
+  }
+  return {
+    customer,
+    contact,
+    date,
+    location,
+    guests,
+    requests,
+    paymentMethod: input.paymentMethod,
+    policyAcceptedAt: new Date().toISOString(),
+    policyVersion: POLICY_VERSION,
+    foods,
+    total,
+    depositAmount: total / 2,
+  };
+}
+
+function reservationFromRow(row) {
+  return {
+    id: row.id,
+    accessCode: row.access_code,
+    customer: row.customer,
+    contact: row.contact,
+    date: row.event_date,
+    location: row.location,
+    guests: row.guests,
+    requests: row.requests,
+    paymentMethod: row.payment_method,
+    depositAmount: row.deposit_amount,
+    paymentStatus: row.payment_status,
+    policyAcceptedAt: row.policy_accepted_at,
+    policyVersion: row.policy_version,
+    depositPaidAt: row.deposit_paid_at,
+    foods: JSON.parse(row.foods_json),
+    total: row.total,
+    status: row.status,
+    createdAt: row.created_at,
+  };
+}
+
+function getCookie(request, name) {
+  const cookies = request.headers.cookie || "";
+  const cookie = cookies.split(";").map((part) => part.trim())
+    .find((part) => part.startsWith(`${name}=`));
+  return cookie ? cookie.slice(name.length + 1) : "";
+}
+
+function passwordsMatch(supplied, expected) {
+  const suppliedHash = createHash("sha256").update(String(supplied)).digest();
+  const expectedHash = createHash("sha256").update(expected).digest();
+  return timingSafeEqual(suppliedHash, expectedHash);
+}
+
+function validateSameOrigin(request) {
+  const origin = request.headers.origin;
+  if (!origin) return;
+  try {
+    if (new URL(origin).host !== request.headers.host) {
+      throw new HttpError(403, "Cross-origin requests are not allowed.");
+    }
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(403, "Request origin is invalid.");
+  }
+}
+
+function createReservationServer(options = {}) {
+  const adminPassword = options.adminPassword || process.env.ADMIN_PASSWORD;
+  if (!adminPassword || adminPassword.length < 12) {
+    throw new Error("Set ADMIN_PASSWORD to a unique password with at least 12 characters.");
+  }
+
+  const databasePath = options.databasePath || process.env.DATABASE_PATH ||
+    path.join(ROOT, "data", "reservations.sqlite");
+  if (databasePath !== ":memory:") {
+    fs.mkdirSync(path.dirname(databasePath), { recursive: true });
+  }
+  const database = new DatabaseSync(databasePath);
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS reservations (
+      id INTEGER PRIMARY KEY,
+      access_code TEXT NOT NULL UNIQUE,
+      customer TEXT NOT NULL,
+      contact TEXT NOT NULL,
+      event_date TEXT NOT NULL,
+      location TEXT NOT NULL,
+      guests INTEGER NOT NULL,
+      requests TEXT NOT NULL,
+      payment_method TEXT NOT NULL,
+      deposit_amount REAL NOT NULL,
+      payment_status TEXT NOT NULL DEFAULT 'Pending Deposit',
+      policy_accepted_at TEXT,
+      policy_version TEXT,
+      deposit_paid_at TEXT,
+      foods_json TEXT NOT NULL,
+      total INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'Pending',
+      created_at TEXT NOT NULL
+    );
+  `);
+  const reservationColumns = new Set(database.prepare("PRAGMA table_info(reservations)")
+    .all().map((column) => column.name));
+  const migrations = [
+    ["payment_method", "TEXT NOT NULL DEFAULT 'Not recorded'"],
+    ["deposit_amount", "REAL NOT NULL DEFAULT 0"],
+    ["payment_status", "TEXT NOT NULL DEFAULT 'Not recorded'"],
+    ["policy_accepted_at", "TEXT"],
+    ["policy_version", "TEXT"],
+    ["deposit_paid_at", "TEXT"],
+  ];
+  for (const [column, definition] of migrations) {
+    if (!reservationColumns.has(column)) {
+      database.exec(`ALTER TABLE reservations ADD COLUMN ${column} ${definition}`);
+    }
+  }
+
+  const sessions = new Map();
+  const loginAttempts = new Map();
+  const lookupAttempts = new Map();
+  const secureCookies = process.env.NODE_ENV === "production";
+
+  function getAdminSession(request) {
+    const token = getCookie(request, "food_admin_session");
+    const session = sessions.get(token);
+    if (!session) return false;
+    if (session.expiresAt <= Date.now()) {
+      sessions.delete(token);
+      return false;
+    }
+    return true;
+  }
+
+  function issueSession(response) {
+    for (const [token, session] of sessions) {
+      if (session.expiresAt <= Date.now()) sessions.delete(token);
+    }
+    const token = randomBytes(32).toString("base64url");
+    sessions.set(token, { expiresAt: Date.now() + SESSION_TTL_MS });
+    const secure = secureCookies ? "; Secure" : "";
+    response.setHeader(
+      "Set-Cookie",
+      `food_admin_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_MS / 1000}${secure}`
+    );
+  }
+
+  function expireSession(request, response) {
+    sessions.delete(getCookie(request, "food_admin_session"));
+    const secure = secureCookies ? "; Secure" : "";
+    response.setHeader(
+      "Set-Cookie",
+      `food_admin_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`
+    );
+  }
+
+  function checkRateLimit(map, key, windowMs, maximum) {
+    const now = Date.now();
+    const current = map.get(key);
+    if (!current || current.expiresAt <= now) {
+      map.set(key, { count: 0, expiresAt: now + windowMs });
+      return 0;
+    }
+    return current.count >= maximum ? Math.ceil((current.expiresAt - now) / 1000) : 0;
+  }
+
+  function recordFailedAttempt(map, key, windowMs) {
+    const now = Date.now();
+    const current = map.get(key);
+    if (!current || current.expiresAt <= now) {
+      map.set(key, { count: 1, expiresAt: now + windowMs });
+      return;
+    }
+    current.count += 1;
+  }
+
+  function getByAccessCode(code) {
+    return database.prepare("SELECT * FROM reservations WHERE access_code = ?")
+      .get(code.toUpperCase());
+  }
+
+  const server = createServer(async (request, response) => {
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    if (secureCookies) {
+      response.setHeader("Strict-Transport-Security", "max-age=31536000");
+    }
+    const url = new URL(request.url, `http://${request.headers.host || "localhost"}`);
+    const ip = request.socket.remoteAddress || "unknown";
+
+    try {
+      if (request.method === "GET" && url.pathname === "/api/health") {
+        return jsonResponse(response, 200, { ok: true });
+      }
+      if (request.method === "GET" && url.pathname === "/api/menu") {
+        return jsonResponse(response, 200, MENU);
+      }
+      if (request.method === "GET" && url.pathname === "/api/payment-instructions") {
+        return jsonResponse(response, 200, {
+          instructions: PAYMENT_INSTRUCTIONS,
+          accounts: PAYMENT_ACCOUNTS,
+        });
+      }
+      if (request.method === "POST" && url.pathname === "/api/reservations") {
+        validateSameOrigin(request);
+        const reservation = validateReservation(await readJsonBody(request));
+        let row;
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          const bytes = randomBytes(10);
+          const accessCode = Array.from(bytes, (byte) =>
+            ACCESS_CODE_ALPHABET[byte & 31]).join("");
+          try {
+            const result = database.prepare(`
+              INSERT INTO reservations
+                (access_code, customer, contact, event_date, location, guests,
+                 requests, payment_method, deposit_amount, payment_status,
+                 policy_accepted_at, policy_version, foods_json, total, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `).run(
+              accessCode,
+              reservation.customer,
+              reservation.contact,
+              reservation.date,
+              reservation.location,
+              reservation.guests,
+              reservation.requests,
+              reservation.paymentMethod,
+              reservation.depositAmount,
+              "Pending Deposit",
+              reservation.policyAcceptedAt,
+              reservation.policyVersion,
+              JSON.stringify(reservation.foods),
+              reservation.total,
+              new Date().toISOString()
+            );
+            row = database.prepare("SELECT * FROM reservations WHERE id = ?")
+              .get(Number(result.lastInsertRowid));
+            break;
+          } catch (error) {
+            if (!String(error.code).includes("CONSTRAINT") || attempt === 4) throw error;
+          }
+        }
+        return jsonResponse(response, 201, reservationFromRow(row));
+      }
+      const reservationMatch = url.pathname.match(/^\/api\/reservations\/([a-z0-9]{10})$/i);
+      if (reservationMatch && request.method === "GET") {
+        const retryAfter = checkRateLimit(lookupAttempts, ip, 60 * 1000, 60);
+        if (retryAfter) {
+          return jsonResponse(response, 429, { error: "Too many lookup attempts. Try again shortly." }, {
+            "Retry-After": String(retryAfter),
+          });
+        }
+        lookupAttempts.get(ip).count += 1;
+        const row = getByAccessCode(reservationMatch[1]);
+        if (!row) return jsonResponse(response, 404, { error: "Reservation not found." });
+        return jsonResponse(response, 200, reservationFromRow(row));
+      }
+      if (reservationMatch && request.method === "DELETE") {
+        validateSameOrigin(request);
+        const row = getByAccessCode(reservationMatch[1]);
+        if (!row) return jsonResponse(response, 404, { error: "Reservation not found." });
+        if (row.status !== "Pending") {
+          return jsonResponse(response, 409, { error: "This reservation can no longer be cancelled." });
+        }
+        database.prepare("UPDATE reservations SET status = 'Cancelled' WHERE id = ?").run(row.id);
+        return jsonResponse(response, 200, reservationFromRow(
+          database.prepare("SELECT * FROM reservations WHERE id = ?").get(row.id)
+        ));
+      }
+      if (request.method === "POST" && url.pathname === "/api/admin/login") {
+        validateSameOrigin(request);
+        const retryAfter = checkRateLimit(loginAttempts, ip, LOGIN_WINDOW_MS, MAX_LOGIN_ATTEMPTS);
+        if (retryAfter) {
+          return jsonResponse(response, 429, { error: "Too many login attempts. Try again later." }, {
+            "Retry-After": String(retryAfter),
+          });
+        }
+        const body = await readJsonBody(request);
+        if (!body || typeof body.password !== "string" ||
+            !passwordsMatch(body.password, adminPassword)) {
+          recordFailedAttempt(loginAttempts, ip, LOGIN_WINDOW_MS);
+          return jsonResponse(response, 401, { error: "Invalid admin password." });
+        }
+        loginAttempts.delete(ip);
+        issueSession(response);
+        return jsonResponse(response, 200, { authenticated: true });
+      }
+      if (request.method === "GET" && url.pathname === "/api/admin/session") {
+        if (!getAdminSession(request)) {
+          return jsonResponse(response, 401, { error: "Admin login required." });
+        }
+        return jsonResponse(response, 200, { authenticated: true });
+      }
+      if (request.method === "POST" && url.pathname === "/api/admin/logout") {
+        validateSameOrigin(request);
+        if (getAdminSession(request)) expireSession(request, response);
+        return jsonResponse(response, 200, { authenticated: false });
+      }
+      if (request.method === "GET" && url.pathname === "/api/admin/reservations") {
+        if (!getAdminSession(request)) {
+          return jsonResponse(response, 401, { error: "Admin login required." });
+        }
+        const rows = database.prepare("SELECT * FROM reservations ORDER BY id DESC").all();
+        return jsonResponse(response, 200, rows.map(reservationFromRow));
+      }
+      const depositConfirmationMatch =
+        url.pathname.match(/^\/api\/admin\/reservations\/(\d+)\/confirm-deposit$/);
+      if (request.method === "POST" && depositConfirmationMatch) {
+        validateSameOrigin(request);
+        if (!getAdminSession(request)) {
+          return jsonResponse(response, 401, { error: "Admin login required." });
+        }
+        const row = database.prepare("SELECT * FROM reservations WHERE id = ?")
+          .get(Number(depositConfirmationMatch[1]));
+        if (!row) return jsonResponse(response, 404, { error: "Reservation not found." });
+        if (row.status !== "Pending" || row.payment_status !== "Pending Deposit") {
+          return jsonResponse(response, 409, { error: "This deposit cannot be confirmed." });
+        }
+        database.prepare(`
+          UPDATE reservations
+          SET status = 'Confirmed', payment_status = 'Deposit Paid', deposit_paid_at = ?
+          WHERE id = ?
+        `).run(new Date().toISOString(), row.id);
+        const updated = database.prepare("SELECT * FROM reservations WHERE id = ?").get(row.id);
+        return jsonResponse(response, 200, reservationFromRow(updated));
+      }
+      if (url.pathname.startsWith("/api/")) {
+        return jsonResponse(response, 404, { error: "API endpoint not found." });
+      }
+      if (request.method === "GET") {
+        const files = {
+          "/": "foodreservation.html",
+          "/foodreservation.html": "foodreservation.html",
+          "/style.css": "style.css",
+        };
+        const fileName = files[url.pathname];
+        if (fileName) {
+          const filePath = path.join(ROOT, fileName);
+          response.writeHead(200, {
+            "Cache-Control": "no-cache",
+            "Content-Type": MIME_TYPES[path.extname(filePath)],
+          });
+          return fs.createReadStream(filePath).pipe(response);
+        }
+      }
+      return jsonResponse(response, 404, { error: "Page not found." });
+    } catch (error) {
+      if (error instanceof HttpError) {
+        return jsonResponse(response, error.status, { error: error.message });
+      }
+      console.error("Reservation server request failed:", error);
+      return jsonResponse(response, 500, { error: "The server could not complete this request." });
+    }
+  });
+
+  return { server, closeDatabase: () => database.close() };
+}
+
+if (require.main === module) {
+  const { server, closeDatabase } = createReservationServer();
+  const port = Number(process.env.PORT || 3000);
+  const host = process.env.HOST || "127.0.0.1";
+  server.listen(port, host, () => {
+    console.log(`Food reservation app listening at http://${host}:${port}`);
+  });
+  const shutdown = () => {
+    server.close(() => {
+      closeDatabase();
+      process.exit(0);
+    });
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+}
+
+module.exports = { createReservationServer };

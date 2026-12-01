@@ -1,0 +1,29 @@
+# Food Reservation
+
+## Run locally
+
+Requires Node.js 22.13 or newer. Copy `.env.example` to `.env`, set a private password of at least 12 characters, then start the app:
+
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+notepad .env
+npm start
+```
+
+Open `http://127.0.0.1:3000`. Reservations are stored in `data/reservations.sqlite` and remain available after restarting the server. Customers can reserve without an account and use their reservation access code to look up or cancel a booking.
+
+The admin signs in from the **Admin** tab using the password set in `ADMIN_PASSWORD`. The password is not stored in the repository. Admin sessions use an HTTP-only, same-site cookie and expire after eight hours.
+
+Customers can choose GCash, bank transfer, or cash at the counter. The selected GCash or bank-transfer option displays its account details below the payment selector. Add the restaurant's details to `.env` using `GCASH_ACCOUNT_NAME`, `GCASH_ACCOUNT_NUMBER`, `BANK_NAME`, `BANK_ACCOUNT_NAME`, and `BANK_ACCOUNT_NUMBER`; they are blank by default. GCash and bank transfer instructions are also blank by default and can be customized with `GCASH_PAYMENT_INSTRUCTIONS` and `BANK_TRANSFER_PAYMENT_INSTRUCTIONS`. Cash instructions can be customized with `CASH_AT_COUNTER_INSTRUCTIONS`. Restart the server after changing `.env`. The site does not process payments. Reservations stay pending until the admin verifies the 50% deposit and marks it paid.
+
+The suggested policy requires a 50% non-refundable deposit to secure a reservation, with the remaining balance due on the event date. Review the policy for your business and local requirements before publishing.
+
+## Hosting
+
+The local address is only accessible from this computer. To let customers use the app online, deploy the Node.js server and its SQLite data directory to a host with persistent disk storage. Configure `ADMIN_PASSWORD` as a private environment variable, use HTTPS, and set `NODE_ENV=production` so secure cookies are enabled. Do not expose the SQLite file publicly or commit it.
+
+## Verify
+
+```powershell
+npm test
+```

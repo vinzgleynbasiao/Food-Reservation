@@ -48,9 +48,9 @@ h2 {
  background: 
  linear-gradient(#0007, #0007), 
  
-url("https://foodtray2go.com/wp-content/uploads/2022/09/img-jpg-salu-salopackage￾op.jpg") 
- center/cover; 
- min-height: 430px; 
+url("https://cdn.sanity.io/images/f3knbc2s/production/a50ca0f73acc78e51b04b9ed8c41f0fa4a8c94f1-2500x1500.jpg") 
+ center/cover;
+ min-height: 70vh; 
  display: flex; 
  flex-direction: column; 
  align-items: center; 
@@ -135,12 +135,63 @@ label {
  margin-top: 15px; 
 } 
 form input, 
-form textarea { 
+form textarea,
+form select { 
  width: 100%; 
  padding: 12px; 
  margin-top: 7px; 
  border: 1px solid #d9c2ad; 
  border-radius: 7px; 
+ background: white;
+}
+.payment-account-details {
+ background: #fff8ef;
+ border: 1px solid #d9c2ad;
+ border-radius: 10px;
+ margin-top: 12px;
+ padding: 16px;
+}
+.payment-account-details h3 {
+ color: #713c2b;
+ margin-bottom: 12px;
+}
+.payment-account-details dl > div > div {
+ display: grid;
+ gap: 12px;
+ grid-template-columns: minmax(110px, 1fr) 2fr;
+ padding: 6px 0;
+}
+.payment-account-details dt {
+ font-weight: bold;
+}
+.payment-account-details dd {
+ min-height: 1.2em;
+ overflow-wrap: anywhere;
+}
+.reservation-policy {
+ background: #fff8ef;
+ border: 1px solid #d9c2ad;
+ border-radius: 10px;
+ margin-top: 20px;
+ padding: 18px;
+}
+.reservation-policy h3 {
+ color: #713c2b;
+ margin-bottom: 10px;
+}
+.reservation-policy li {
+ margin: 8px 0 8px 20px;
+}
+.policy-acceptance {
+ align-items: flex-start;
+ display: flex;
+ font-weight: normal;
+ gap: 8px;
+}
+.policy-acceptance input {
+ flex: 0 0 auto;
+ margin-top: 4px;
+ width: auto;
 } 
 .total { 
  background: #fff0dc; 
@@ -152,6 +203,10 @@ form textarea {
  font-size: 24px; 
  font-weight: bold; 
 } 
+.total p {
+ font-size: 16px;
+ margin-top: 8px;
+}
 .order { 
  border-left: 5px solid #8b432b; 
 } 

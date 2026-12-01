@@ -1,2 +1,470 @@
-git config --global user.name "vinzgleynbasiao"
-git config --global user.email "vinzleebasiao@gmail.com"
+<!DOCTYPE html> 
+<html lang="en"> 
+<head> 
+<meta charset="UTF-8"> 
+<meta name="viewport" content="width=device-width, initial-scale=1.0"> 
+<title>Filipino Food Reservation</title> 
+<link rel="stylesheet" href="style.css">
+
+
+</head> 
+<body> 
+<header>
+<h1>Welcome to Fork It, Book It!🍴</h1>
+<h1>FOOD RESERVATION</h1> 
+<p>Delicious Filipino Food for Every Celebration</p> 
+</header> 
+<nav> 
+<button onclick="showPage('home')">Home</button> 
+<button onclick="showPage('menu')">Food Menu</button> 
+<button onclick="showPage('orders')">My Orders</button> 
+<button onclick="showPage('admin')">Admin</button>
+</nav> 
+<section id="home" class="page active" style="padding:0"> 
+<div class="hero"> 
+<h2>Make Every Celebration Special with Food Worth Remembering!</h2> 
+<p>Every Bite Tells a Story. Every Feast Creates a Memory.</p> 
+<button onclick="showPage('menu')">Explore Our Menu</button> 
+</div> 
+</section> 
+<section id="menu" class="page"> 
+<h2>Our Filipino Food Menu</h2> 
+<p style="text-align:center;margin-bottom:20px">Choose your favorite 
+Filipino dishes.</p> 
+<div class="food-grid" id="foodGrid"></div> 
+<div class="total"> 
+Estimated Total: <span id="menuTotal">₱0.00</span> 
+</div> 
+<div style="text-align:center"> 
+<button onclick="showPage('home')">Back</button> 
+<button onclick="reviewOrder()">Next</button> 
+</div> 
+</section> 
+<section id="review" class="page"> 
+<h2>Review Your Food Orders</h2> 
+<div class="summary"> 
+<div id="reviewItems"></div> 
+<div class="total">
+Total: <span id="reviewTotal">₱0.00</span>
+<p>50% deposit to confirm: <span id="reviewDeposit">₱0.00</span></p>
+</div>
+</div> 
+<div style="text-align:center"> 
+<button onclick="showPage('menu')">Back to Menu</button> 
+<button onclick="showPage('reservation')">Continue</button> 
+</div> 
+</section> 
+<section id="reservation" class="page"> 
+<h2>Reservation Details</h2> 
+<form id="bookingForm"> 
+<label>Full Name</label> 
+<input id="customer" required> 
+<label>Contact Number</label> 
+<input id="contact" type="tel" required> 
+<label>Event Date</label> 
+<input id="eventDate" type="date" required> 
+<label>Event Location</label> 
+<input id="location" required> 
+<label>Number of Guests</label> 
+<input id="guests" type="number" min="1" required> 
+<label>Additional Requests</label> 
+<textarea id="requests" rows="3"></textarea> 
+<label for="paymentMethod">Payment Method</label>
+<select id="paymentMethod" required onchange="showPaymentInstructions()">
+<option value="">Choose a payment method</option>
+<option value="GCash">GCash</option>
+<option value="Bank Transfer">Bank Transfer</option>
+<option value="Cash at Counter">Cash at Counter</option>
+</select>
+<p id="paymentInstructions" role="status" aria-live="polite">Choose a method to see payment instructions.</p>
+<section id="paymentAccountDetails" class="payment-account-details" hidden>
+<h3 id="paymentAccountTitle">Restaurant Account Details</h3>
+<dl>
+<div id="gcashAccountFields" hidden>
+<div><dt>Account Name</dt><dd id="gcashAccountName"></dd></div>
+<div><dt>GCash Number</dt><dd id="gcashAccountNumber"></dd></div>
+</div>
+<div id="bankAccountFields" hidden>
+<div><dt>Bank Name</dt><dd id="bankName"></dd></div>
+<div><dt>Account Name</dt><dd id="bankAccountName"></dd></div>
+<div><dt>Account Number</dt><dd id="bankAccountNumber"></dd></div>
+</div>
+</dl>
+</section>
+<div class="total"> 
+Estimated Total: <span id="reservationTotal">₱0.00</span> 
+<p>50% deposit to confirm: <span id="reservationDeposit">₱0.00</span></p>
+</div> 
+<div class="reservation-policy">
+<h3>Reservation Policy</h3>
+<ul>
+<li>A 50% deposit is required to secure your reservation. It remains pending until the restaurant verifies payment.</li>
+<li>The deposit is non-refundable if you cancel after it has been paid.</li>
+<li>The remaining 50% is due on the event date at the restaurant counter.</li>
+<li>Contact the restaurant directly for changes or cancellation after your deposit is confirmed.</li>
+</ul>
+<label class="policy-acceptance">
+<input id="policyAccepted" type="checkbox" required>
+I have read and agree to the reservation policy.
+</label>
+</div>
+<p id="bookingMessage" role="status" aria-live="polite"></p>
+<div style="text-align:center"> 
+<button type="button" onclick="showPage('review')">Back</button> 
+<button type="submit">Submit Reservation</button> 
+</div> 
+</form> 
+</section> 
+<section id="orders" class="page"> 
+<h2>My Orders</h2> 
+<form id="reservationLookupForm" onsubmit="lookupReservation(event)">
+<label for="accessCodeInput">Reservation Access Code</label>
+<input id="accessCodeInput" type="text" minlength="10" maxlength="10"
+       pattern="[A-HJ-NP-Z2-9]{10}" autocomplete="off" autocapitalize="characters"
+       spellcheck="false" required>
+<p>Enter the code you received after booking. No account or login is needed.</p>
+<p>Keep your reservation code to look up your booking or cancel it.</p>
+<button type="submit">Find Reservation</button>
+</form>
+<div id="reservationConfirmation" class="empty" hidden>
+<h3>Reservation submitted</h3>
+<p>Save this access code to look up your reservation. Your booking is not confirmed until the deposit is verified by the restaurant.</p>
+<p><strong>Your access code: <code id="reservationCode"></code></strong></p>
+<p><strong>50% deposit due:</strong> <span id="confirmationDeposit"></span></p>
+</div>
+<p id="accessMessage" role="status" aria-live="polite"></p>
+<div id="orderList"></div> 
+<div style="text-align:center;margin-top:20px"> 
+<button onclick="showPage('menu')">Order Again</button> 
+<button onclick="showPage('home')">Home</button> 
+</div> 
+</section> 
+<section id="admin" class="page">
+<h2>Admin Reservations</h2>
+<div id="adminLoginPanel">
+<p style="text-align:center">Sign in to view customer reservations.</p>
+<form id="adminLoginForm">
+<label for="adminPassword">Admin Password</label>
+<input id="adminPassword" type="password" autocomplete="current-password" required>
+<div style="text-align:center">
+<button type="submit">Log In</button>
+</div>
+<p id="adminLoginMessage" role="status" aria-live="polite"></p>
+</form>
+</div>
+<div id="adminDashboard" hidden>
+<div style="text-align:center">
+<button type="button" onclick="loadAdminReservations()">Refresh Reservations</button>
+<button type="button" onclick="logoutAdmin()">Log Out</button>
+</div>
+<p id="adminDashboardMessage" role="status" aria-live="polite"></p>
+<div id="adminReservationList"></div>
+</div>
+</section>
+<footer> 
+<h3>FOOD RESERVATION</h3> 
+<p>Delicious Food. Unforgettable Moments. Celebrations Worth Remembering.</p> 
+</footer> 
+<script> 
+const foods = [];
+let selectedFoods = []; 
+function money(n){ 
+ return "₱"+Number(n).toLocaleString("en-PH",{minimumFractionDigits:2,maximumFractionDigits:2}); 
+} 
+function escapeHTML(value){ 
+ return String(value ?? "").replace(/[&<>"']/g,c=>({ 
+ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;" 
+ })[c]); 
+} 
+function showPage(id){ 
+document.querySelectorAll(".page").forEach(p=>p.classList.remove("active")
+); 
+ document.getElementById(id).classList.add("active"); 
+ if(id==="orders") displayOrders(document.getElementById("accessCodeInput").value);
+ if(id==="admin") checkAdminSession();
+ window.scrollTo(0,0); 
+} 
+let paymentDetails={instructions:{},accounts:{}};
+async function apiRequest(url,options={}) {
+ const headers={...(options.headers||{})};
+ if(options.body) headers["Content-Type"]="application/json";
+ const response=await fetch(url,{...options,headers,credentials:"same-origin"});
+ let data={};
+ try{data=await response.json();}catch(error){}
+ if(!response.ok){
+  const requestError=new Error(data.error||"The request could not be completed.");
+  requestError.status=response.status;
+  throw requestError;
+ }
+ return data;
+}
+function renderMenu(){ 
+ document.getElementById("foodGrid").innerHTML=foods.map((f,i)=>` 
+ <div class="food-card"> 
+ <img src="${f.img}" alt="${escapeHTML(f.name)}" 
+onerror="this.style.display='none'"> 
+ <h3>${escapeHTML(f.name)}</h3> 
+ <p>${money(f.price)} / ${f.unit}</p> 
+ <input type="number" min="0" step="1" value="0" id="qty${i}" 
+oninput="calculateTotal()" placeholder="Enter quantity"> 
+ </div>`).join(""); 
+} 
+async function loadMenu(){
+ const grid=document.getElementById("foodGrid");
+ try{
+  foods.push(...await apiRequest("/api/menu"));
+  renderMenu();
+ }catch(error){
+  grid.textContent=error.message;
+ }
+}
+async function loadPaymentInstructions(){
+ try{
+  paymentDetails=await apiRequest("/api/payment-instructions");
+  showPaymentInstructions();
+ }catch(error){
+  document.getElementById("paymentInstructions").textContent=error.message;
+ }
+}
+function showPaymentInstructions(){
+ const method=document.getElementById("paymentMethod").value;
+ const accountDetails=document.getElementById("paymentAccountDetails");
+ const gcashFields=document.getElementById("gcashAccountFields");
+ const bankFields=document.getElementById("bankAccountFields");
+ const account=paymentDetails.accounts[method]||{};
+ gcashFields.hidden=method!=="GCash";
+ bankFields.hidden=method!=="Bank Transfer";
+ accountDetails.hidden=method!=="GCash"&&method!=="Bank Transfer";
+ if(method==="GCash"){
+  document.getElementById("gcashAccountName").textContent=account.accountName||"";
+  document.getElementById("gcashAccountNumber").textContent=account.accountNumber||"";
+  document.getElementById("paymentAccountTitle").textContent="Restaurant GCash Account";
+ }else if(method==="Bank Transfer"){
+  document.getElementById("bankName").textContent=account.bankName||"";
+  document.getElementById("bankAccountName").textContent=account.accountName||"";
+  document.getElementById("bankAccountNumber").textContent=account.accountNumber||"";
+  document.getElementById("paymentAccountTitle").textContent="Restaurant Bank Account";
+ }
+ document.getElementById("paymentInstructions").textContent=
+  paymentDetails.instructions[method]??"Choose a method to see payment instructions.";
+}
+function collectFoods(){ 
+ selectedFoods=[]; 
+ foods.forEach((f,i)=>{ 
+ let quantity=Number(document.getElementById("qty"+i).value)||0; 
+ if(quantity>0){ 
+ selectedFoods.push({...f,quantity,subtotal:quantity*f.price}); 
+ } 
+ }); 
+ return selectedFoods; 
+} 
+function calculateTotal(){ 
+ collectFoods(); 
+ let total=selectedFoods.reduce((s,f)=>s+f.subtotal,0); 
+ document.getElementById("menuTotal").textContent=money(total); 
+} 
+function reviewOrder(){ 
+ collectFoods(); 
+ if(!selectedFoods.length){ 
+ alert("Please select at least one food."); 
+ return; 
+ } 
+ let total=selectedFoods.reduce((s,f)=>s+f.subtotal,0); 
+ document.getElementById("reviewItems").innerHTML=selectedFoods.map(f=>` 
+ <div class="order-item"> 
+ <strong>${escapeHTML(f.name)}</strong> 
+ <p>Quantity: ${f.quantity} ${escapeHTML(f.unit)}</p> 
+ <p>Subtotal: ${money(f.subtotal)}</p> 
+ </div>`).join(""); 
+ document.getElementById("reviewTotal").textContent=money(total); 
+ document.getElementById("reviewDeposit").textContent=money(total/2);
+ document.getElementById("reservationTotal").textContent=money(total); 
+ document.getElementById("reservationDeposit").textContent=money(total/2);
+ showPage("review"); 
+} 
+async function lookupReservation(event){
+ event.preventDefault();
+ const code=document.getElementById("accessCodeInput").value.trim().toUpperCase();
+ await displayOrders(code);
+}
+document.getElementById("bookingForm").addEventListener("submit",async function(e){ 
+ e.preventDefault();
+ document.getElementById("bookingMessage").textContent="";
+ collectFoods(); 
+ if(selectedFoods.length===0){ 
+ alert("Please select food first."); 
+ showPage("menu"); 
+ return; 
+ } 
+ const date=document.getElementById("eventDate").value; 
+ const today=new Date(); 
+ today.setHours(0,0,0,0); 
+ if(new Date(date+"T00:00:00")<today){ 
+ alert("Please select a valid event date."); 
+ return; 
+ } 
+ try{
+ const order=await apiRequest("/api/reservations",{
+  method:"POST",
+  body:JSON.stringify({
+   customer:document.getElementById("customer").value,
+   contact:document.getElementById("contact").value,
+   date:date,
+   location:document.getElementById("location").value,
+   guests:document.getElementById("guests").value,
+   requests:document.getElementById("requests").value,
+   paymentMethod:document.getElementById("paymentMethod").value,
+   policyAccepted:document.getElementById("policyAccepted").checked,
+   foods:selectedFoods.map(food=>({name:food.name,quantity:food.quantity}))
+  })
+ });
+ this.reset(); 
+ foods.forEach((f,i)=>{ 
+ document.getElementById("qty"+i).value=0; 
+ }); 
+ calculateTotal(); 
+ document.getElementById("reservationCode").textContent=order.accessCode;
+ document.getElementById("confirmationDeposit").textContent=money(order.depositAmount);
+ document.getElementById("reservationConfirmation").hidden=false;
+ document.getElementById("accessCodeInput").value=order.accessCode;
+ showPage("orders"); 
+ }catch(error){
+  document.getElementById("bookingMessage").textContent=error.message;
+ } 
+}); 
+function renderReservation(order,isAdmin=false){
+ return `
+ <div class="order">
+ <h3>Reservation ${escapeHTML(order.accessCode)}</h3>
+ <p><b>Customer:</b> ${escapeHTML(order.customer)}</p>
+ <p><b>Contact:</b> ${escapeHTML(order.contact)}</p>
+ <p><b>Event Date:</b> ${escapeHTML(order.date)}</p>
+ <p><b>Location:</b> ${escapeHTML(order.location)}</p>
+ <p><b>Number of Guests:</b> ${escapeHTML(order.guests)}</p>
+ <p><b>Payment Method:</b> ${escapeHTML(order.paymentMethod||"Not recorded")}</p>
+ <p><b>50% Deposit:</b> ${money(order.depositAmount||0)}</p>
+ <p><b>Payment Status:</b> ${escapeHTML(order.paymentStatus||"Not recorded")}</p>
+ <h3>Ordered Foods</h3>
+ ${order.foods.map(food=>`
+ <div class="order-item">
+ <b>${escapeHTML(food.name)}</b>
+ <p>Quantity: ${food.quantity} ${escapeHTML(food.unit)}</p>
+ <p>Subtotal: ${money(food.subtotal)}</p>
+ </div>`).join("")}
+ <p><b>Additional Requests:</b> ${escapeHTML(order.requests||"None")}</p>
+ <p><b>Total Amount:</b> ${money(order.total)}</p>
+ <p><b>Status:</b> ${escapeHTML(order.status)}</p>
+ ${!isAdmin&&order.status==="Pending"
+  ?`<button onclick="cancelOrder('${escapeHTML(order.accessCode)}')">Cancel Reservation</button>`
+  :""}
+ ${isAdmin&&order.status==="Pending"&&order.paymentStatus==="Pending Deposit"
+  ?`<button onclick="confirmDeposit(${Number(order.id)})">Mark Deposit Paid</button>`
+  :""}
+ </div>`;
+}
+async function displayOrders(accessCode){ 
+ const list=document.getElementById("orderList"); 
+ const message=document.getElementById("accessMessage");
+ const code=String(accessCode||"").trim().toUpperCase();
+ if(!code){
+  list.innerHTML="";
+  message.textContent="Enter your reservation access code to view your booking.";
+  return;
+ }
+ try{
+  const order=await apiRequest(`/api/reservations/${encodeURIComponent(code)}`);
+  message.textContent="";
+  list.innerHTML=renderReservation(order);
+ }catch(error){
+  list.innerHTML="";
+  message.textContent=error.message;
+ }
+} 
+async function cancelOrder(accessCode){
+ if(!confirm("Are you sure you want to cancel this reservation?"))return; 
+ const message=document.getElementById("accessMessage");
+ try{
+  await apiRequest(`/api/reservations/${encodeURIComponent(accessCode)}`,{method:"DELETE"});
+  message.textContent="Reservation cancelled.";
+  await displayOrders(accessCode);
+ }catch(error){
+  message.textContent=error.message;
+ }
+}
+function setAdminAuthenticated(authenticated){
+ document.getElementById("adminLoginPanel").hidden=authenticated;
+ document.getElementById("adminDashboard").hidden=!authenticated;
+}
+async function checkAdminSession(){
+ try{
+  await apiRequest("/api/admin/session");
+  setAdminAuthenticated(true);
+  await loadAdminReservations();
+ }catch(error){
+  setAdminAuthenticated(false);
+  document.getElementById("adminLoginMessage").textContent=
+   error.status===401?"":"Unable to check admin login: "+error.message;
+ }
+}
+document.getElementById("adminLoginForm").addEventListener("submit",async function(event){
+ event.preventDefault();
+ const message=document.getElementById("adminLoginMessage");
+ message.textContent="";
+ try{
+  await apiRequest("/api/admin/login",{
+   method:"POST",
+   body:JSON.stringify({password:document.getElementById("adminPassword").value})
+  });
+  this.reset();
+  setAdminAuthenticated(true);
+  await loadAdminReservations();
+ }catch(error){
+  message.textContent=error.message;
+ }
+});
+async function loadAdminReservations(){
+ const list=document.getElementById("adminReservationList");
+ const message=document.getElementById("adminDashboardMessage");
+ message.textContent="";
+ try{
+  const reservations=await apiRequest("/api/admin/reservations");
+  list.innerHTML=reservations.length
+   ?reservations.map(order=>renderReservation(order,true)).join("")
+   :'<div class="empty"><h3>No Reservations Yet</h3></div>';
+ }catch(error){
+  list.innerHTML="";
+  if(error.status===401){
+   setAdminAuthenticated(false);
+   document.getElementById("adminLoginMessage").textContent="Please sign in again.";
+  }else{
+   message.textContent=error.message;
+  }
+ }
+}
+async function confirmDeposit(id){
+ const message=document.getElementById("adminDashboardMessage");
+ message.textContent="";
+ try{
+  await apiRequest(`/api/admin/reservations/${id}/confirm-deposit`,{method:"POST"});
+  message.textContent="Deposit confirmed.";
+  await loadAdminReservations();
+ }catch(error){
+  message.textContent=error.message;
+ }
+}
+async function logoutAdmin(){
+ try{
+  await apiRequest("/api/admin/logout",{method:"POST"});
+  setAdminAuthenticated(false);
+  document.getElementById("adminReservationList").innerHTML="";
+  document.getElementById("adminLoginMessage").textContent="You have been logged out.";
+ }catch(error){
+  document.getElementById("adminDashboardMessage").textContent=error.message;
+ }
+} 
+loadMenu();
+loadPaymentInstructions();
+setAdminAuthenticated(false);
+</script> 
+</body> 
+</html> 
