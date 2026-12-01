@@ -77,6 +77,47 @@ test("payment instructions include blank editable account details by method", as
   assert.ok(paymentDetails.instructions["Cash at Counter"]);
 });
 
+test("the VS Code Live Server origin can use the local API in development", async () => {
+  const liveServerOrigin = "http://127.0.0.1:5500";
+  const preflight = await fetch(`${baseUrl}/api/admin/login`, {
+    method: "OPTIONS",
+    headers: {
+      Origin: liveServerOrigin,
+      "Access-Control-Request-Method": "POST",
+      "Access-Control-Request-Headers": "content-type",
+    },
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), liveServerOrigin);
+  assert.equal(preflight.headers.get("access-control-allow-credentials"), "true");
+
+  const menu = await fetch(`${baseUrl}/api/menu`, {
+    headers: { Origin: liveServerOrigin },
+  });
+  assert.equal(menu.status, 200);
+  assert.equal(menu.headers.get("access-control-allow-origin"), liveServerOrigin);
+
+  const deniedOrigin = await fetch(`${baseUrl}/api/admin/login`, {
+    method: "POST",
+    headers: { Origin: "https://example.com", "Content-Type": "application/json" },
+    body: JSON.stringify({ password: adminPassword }),
+  });
+  assert.equal(deniedOrigin.status, 403);
+
+  const login = await fetch(`${baseUrl}/api/admin/login`, {
+    method: "POST",
+    headers: { Origin: liveServerOrigin, "Content-Type": "application/json" },
+    body: JSON.stringify({ password: adminPassword }),
+  });
+  assert.equal(login.status, 200);
+  assert.equal(login.headers.get("access-control-allow-origin"), liveServerOrigin);
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const adminMenu = await fetch(`${baseUrl}/api/admin/menu`, {
+    headers: { Origin: liveServerOrigin, Cookie: cookie },
+  });
+  assert.equal(adminMenu.status, 200);
+});
+
 test("only an authenticated admin can list reservations; admin can log out", async () => {
   const create = await fetch(`${baseUrl}/api/reservations`, {
     method: "POST",

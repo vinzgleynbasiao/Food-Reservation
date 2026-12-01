@@ -12,6 +12,10 @@ const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const MAX_LOGIN_ATTEMPTS = 5;
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const DEFAULT_LIVE_SERVER_ORIGINS = [
+  "http://127.0.0.1:5500",
+  "http://localhost:5500",
+];
 const POLICY_VERSION = "2026-11-30-v1";
 const PAYMENT_METHODS = new Set(["GCash", "Bank Transfer", "Cash at Counter"]);
 const PAYMENT_INSTRUCTIONS = {
@@ -297,11 +301,34 @@ function passwordsMatch(supplied, expected) {
   return timingSafeEqual(suppliedHash, expectedHash);
 }
 
-function validateSameOrigin(request) {
+function configuredLiveServerOrigins() {
+  const configured = process.env.LIVE_SERVER_ORIGINS;
+  const values = configured === undefined
+    ? DEFAULT_LIVE_SERVER_ORIGINS
+    : configured.split(",").map((origin) => origin.trim()).filter(Boolean);
+  const origins = new Set();
+  for (const value of values) {
+    let parsed;
+    try {
+      parsed = new URL(value);
+    } catch {
+      throw new Error(`Invalid LIVE_SERVER_ORIGINS entry: ${value}`);
+    }
+    if (!["http:", "https:"].includes(parsed.protocol) || parsed.origin !== value) {
+      throw new Error(`LIVE_SERVER_ORIGINS entries must be HTTP(S) origins without a path: ${value}`);
+    }
+    origins.add(parsed.origin);
+  }
+  return origins;
+}
+
+function validateSameOrigin(request, additionalAllowedOrigins) {
   const origin = request.headers.origin;
   if (!origin) return;
   try {
-    if (new URL(origin).host !== request.headers.host) {
+    const parsedOrigin = new URL(origin);
+    if (parsedOrigin.host !== request.headers.host &&
+        !additionalAllowedOrigins.has(parsedOrigin.origin)) {
       throw new HttpError(403, "Cross-origin requests are not allowed.");
     }
   } catch (error) {
@@ -389,6 +416,7 @@ function createReservationServer(options = {}) {
   const loginAttempts = new Map();
   const lookupAttempts = new Map();
   const secureCookies = process.env.NODE_ENV === "production";
+  const liveServerOrigins = secureCookies ? new Set() : configuredLiveServerOrigins();
 
   function getAdminSession(request) {
     const token = getCookie(request, "food_admin_session");
@@ -454,10 +482,37 @@ function createReservationServer(options = {}) {
     if (secureCookies) {
       response.setHeader("Strict-Transport-Security", "max-age=31536000");
     }
+    const requestOrigin = request.headers.origin;
+    if (requestOrigin && liveServerOrigins.has(requestOrigin)) {
+      response.setHeader("Access-Control-Allow-Origin", requestOrigin);
+      response.setHeader("Access-Control-Allow-Credentials", "true");
+      response.setHeader("Vary", "Origin");
+    }
     const url = new URL(request.url, `http://${request.headers.host || "localhost"}`);
     const ip = request.socket.remoteAddress || "unknown";
 
     try {
+      if (request.method === "OPTIONS") {
+        const requestedMethod = request.headers["access-control-request-method"];
+        const requestedHeaders = (request.headers["access-control-request-headers"] || "")
+          .split(",").map((header) => header.trim().toLowerCase()).filter(Boolean);
+        if (!url.pathname.startsWith("/api/") || !requestOrigin ||
+            !liveServerOrigins.has(requestOrigin) ||
+            !["GET", "POST", "PUT", "DELETE"].includes(requestedMethod) ||
+            requestedHeaders.some((header) => header !== "content-type")) {
+          return jsonResponse(response, 403, { error: "Cross-origin requests are not allowed." });
+        }
+        response.writeHead(204, {
+          "Access-Control-Allow-Origin": requestOrigin,
+          "Access-Control-Allow-Credentials": "true",
+          "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type",
+          "Access-Control-Max-Age": "600",
+          "Vary": "Origin",
+        });
+        response.end();
+        return;
+      }
       if (request.method === "GET" && url.pathname === "/api/health") {
         return jsonResponse(response, 200, { ok: true });
       }
@@ -472,7 +527,7 @@ function createReservationServer(options = {}) {
         });
       }
       if (request.method === "POST" && url.pathname === "/api/reservations") {
-        validateSameOrigin(request);
+        validateSameOrigin(request, liveServerOrigins);
         const menuItems = database.prepare("SELECT * FROM menu_items ORDER BY id")
           .all().map(menuItemFromRow);
         const reservation = validateReservation(await readJsonBody(request), menuItems);
@@ -528,7 +583,7 @@ function createReservationServer(options = {}) {
         return jsonResponse(response, 200, reservationFromRow(row));
       }
       if (reservationMatch && request.method === "DELETE") {
-        validateSameOrigin(request);
+        validateSameOrigin(request, liveServerOrigins);
         const row = getByAccessCode(reservationMatch[1]);
         if (!row) return jsonResponse(response, 404, { error: "Reservation not found." });
         if (row.status !== "Pending") {
@@ -540,7 +595,7 @@ function createReservationServer(options = {}) {
         ));
       }
       if (request.method === "POST" && url.pathname === "/api/admin/login") {
-        validateSameOrigin(request);
+        validateSameOrigin(request, liveServerOrigins);
         const retryAfter = checkRateLimit(loginAttempts, ip, LOGIN_WINDOW_MS, MAX_LOGIN_ATTEMPTS);
         if (retryAfter) {
           return jsonResponse(response, 429, { error: "Too many login attempts. Try again later." }, {
@@ -564,7 +619,7 @@ function createReservationServer(options = {}) {
         return jsonResponse(response, 200, { authenticated: true });
       }
       if (request.method === "POST" && url.pathname === "/api/admin/logout") {
-        validateSameOrigin(request);
+        validateSameOrigin(request, liveServerOrigins);
         if (getAdminSession(request)) expireSession(request, response);
         return jsonResponse(response, 200, { authenticated: false });
       }
@@ -583,7 +638,7 @@ function createReservationServer(options = {}) {
         return jsonResponse(response, 200, rows.map(menuItemFromRow));
       }
       if (request.method === "POST" && url.pathname === "/api/admin/menu/image") {
-        validateSameOrigin(request);
+        validateSameOrigin(request, liveServerOrigins);
         if (!getAdminSession(request)) {
           return jsonResponse(response, 401, { error: "Admin login required." });
         }
@@ -593,7 +648,7 @@ function createReservationServer(options = {}) {
         return jsonResponse(response, 201, { imageUrl: `/uploads/${fileName}` });
       }
       if (request.method === "POST" && url.pathname === "/api/admin/menu") {
-        validateSameOrigin(request);
+        validateSameOrigin(request, liveServerOrigins);
         if (!getAdminSession(request)) {
           return jsonResponse(response, 401, { error: "Admin login required." });
         }
@@ -615,7 +670,7 @@ function createReservationServer(options = {}) {
       }
       const menuItemMatch = url.pathname.match(/^\/api\/admin\/menu\/(\d+)$/);
       if (request.method === "PUT" && menuItemMatch) {
-        validateSameOrigin(request);
+        validateSameOrigin(request, liveServerOrigins);
         if (!getAdminSession(request)) {
           return jsonResponse(response, 401, { error: "Admin login required." });
         }
@@ -641,7 +696,7 @@ function createReservationServer(options = {}) {
       const depositConfirmationMatch =
         url.pathname.match(/^\/api\/admin\/reservations\/(\d+)\/confirm-deposit$/);
       if (request.method === "POST" && depositConfirmationMatch) {
-        validateSameOrigin(request);
+        validateSameOrigin(request, liveServerOrigins);
         if (!getAdminSession(request)) {
           return jsonResponse(response, 401, { error: "Admin login required." });
         }

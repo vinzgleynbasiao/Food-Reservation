@@ -314,10 +314,21 @@ document.querySelectorAll(".page").forEach(p=>p.classList.remove("active")
  window.scrollTo(0,0); 
 } 
 let paymentDetails={instructions:{},accounts:{}};
+const localHosts=["localhost","127.0.0.1","[::1]"];
+const API_BASE_URL=localHosts.includes(window.location.hostname)&&
+ window.location.port&&window.location.port!=="3000"
+ ?`http://${window.location.hostname}:3000`
+ :"";
+function imageUrlForDisplay(imageUrl){
+ return API_BASE_URL&&imageUrl.startsWith("/uploads/")
+  ?`${API_BASE_URL}${imageUrl}`
+  :imageUrl;
+}
 async function apiRequest(url,options={}) {
  const headers={...(options.headers||{})};
  if(typeof options.body==="string") headers["Content-Type"]="application/json";
- const response=await fetch(url,{...options,headers,credentials:"same-origin"});
+ const requestUrl=API_BASE_URL?new URL(url,API_BASE_URL).href:url;
+ const response=await fetch(requestUrl,{...options,headers,credentials:"include"});
  let data={};
  try{data=await response.json();}catch(error){}
  if(!response.ok){
@@ -330,7 +341,7 @@ async function apiRequest(url,options={}) {
 function renderMenu(){ 
  document.getElementById("foodGrid").innerHTML=foods.map((f,i)=>` 
  <div class="food-card" data-food-name="${escapeHTML(f.name.toLowerCase())}" data-available="${f.available}">
- ${f.img?`<img src="${escapeHTML(f.img)}" alt="${escapeHTML(f.name)}"
+ ${f.img?`<img src="${escapeHTML(imageUrlForDisplay(f.img))}" alt="${escapeHTML(f.name)}"
 onerror="this.style.display='none'"> 
  `:""}
  <h3>${escapeHTML(f.name)}</h3> 
@@ -610,7 +621,7 @@ function adminMenuItemHtml(item){
   <label>Or upload an image</label>
   <input name="imageFile" type="file" accept="image/png,image/jpeg,image/webp">
   <p>PNG, JPEG, or WebP; maximum 5 MB.</p>
-  <img class="admin-menu-preview" src="${escapeHTML(item.img)}"
+  <img class="admin-menu-preview" src="${escapeHTML(imageUrlForDisplay(item.img))}"
    alt="Food image preview" ${item.img?"":"hidden"} onerror="this.hidden=true">
   <label class="availability-toggle">
    <input name="available" type="checkbox" ${item.available?"checked":""}>
@@ -653,7 +664,7 @@ async function uploadMenuImage(form,fileInput){
   const result=await apiRequest("/api/admin/menu/image",{method:"POST",body:file});
   form.querySelector('input[name="img"]').value=result.imageUrl;
   const preview=form.querySelector(".admin-menu-preview");
-  preview.src=result.imageUrl;
+  preview.src=imageUrlForDisplay(result.imageUrl);
   preview.hidden=false;
   message.textContent="Image uploaded. Save the food to apply it.";
  }catch(error){
@@ -673,7 +684,7 @@ function previewMenuImage(event){
  const imageInput=event.target;
  if(!imageInput.matches('input[name="img"]'))return;
  const preview=imageInput.form.querySelector(".admin-menu-preview");
- preview.src=imageInput.value.trim();
+ preview.src=imageUrlForDisplay(imageInput.value.trim());
  preview.hidden=!preview.src;
 }
 document.getElementById("adminMenuForm").addEventListener("change",handleMenuImageChange);
