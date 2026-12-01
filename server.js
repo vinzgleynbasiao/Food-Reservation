@@ -12,17 +12,20 @@ const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const MAX_LOGIN_ATTEMPTS = 5;
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const SMS_RATE_WINDOW_MS = 15 * 60 * 1000;
 const DEFAULT_LIVE_SERVER_ORIGINS = [
   "http://127.0.0.1:5500",
   "http://localhost:5500",
 ];
-const POLICY_VERSION = "2026-11-30-v1";
+const POLICY_VERSION = "2026-12-01-v1";
 const PAYMENT_METHODS = new Set(["GCash", "Bank Transfer", "Cash at Counter"]);
 const PAYMENT_INSTRUCTIONS = {
-  "GCash": process.env.GCASH_PAYMENT_INSTRUCTIONS || "",
-  "Bank Transfer": process.env.BANK_TRANSFER_PAYMENT_INSTRUCTIONS || "",
+  "GCash": process.env.GCASH_PAYMENT_INSTRUCTIONS ||
+    "Pay the 50% deposit shown for your reservation. The remaining balance is due at the counter before the food is released.",
+  "Bank Transfer": process.env.BANK_TRANSFER_PAYMENT_INSTRUCTIONS ||
+    "Pay the 50% deposit shown for your reservation. The remaining balance is due at the counter before the food is released.",
   "Cash at Counter": process.env.CASH_AT_COUNTER_INSTRUCTIONS ||
-    "Pay the 50% deposit at the restaurant counter and provide your reservation access code.",
+    "Pay the full amount at the restaurant counter before the food is released. Provide your reservation access code.",
 };
 const PAYMENT_ACCOUNTS = {
   "GCash": {
@@ -261,7 +264,7 @@ function validateReservation(input, menuItems) {
     policyVersion: POLICY_VERSION,
     foods,
     total,
-    depositAmount: total / 2,
+    amountDue: input.paymentMethod === "Cash at Counter" ? total : total / 2,
   };
 }
 
@@ -277,6 +280,7 @@ function reservationFromRow(row) {
     requests: row.requests,
     paymentMethod: row.payment_method,
     depositAmount: row.deposit_amount,
+    amountDue: row.payment_method === "Cash at Counter" ? row.total : row.deposit_amount,
     paymentStatus: row.payment_status,
     policyAcceptedAt: row.policy_accepted_at,
     policyVersion: row.policy_version,
@@ -337,11 +341,78 @@ function validateSameOrigin(request, additionalAllowedOrigins) {
   }
 }
 
+function normalizePhilippineMobileNumber(value) {
+  const digits = String(value).replace(/\D/g, "");
+  if (/^09\d{9}$/.test(digits)) return `63${digits.slice(1)}`;
+  if (/^639\d{9}$/.test(digits)) return digits;
+  return null;
+}
+
+async function sendSemaphoreAccessCode({
+  apiKey,
+  senderName,
+  phoneNumber,
+  accessCode,
+  fetchImpl,
+}) {
+  if (!apiKey) return { status: "not_configured" };
+  const number = normalizePhilippineMobileNumber(phoneNumber);
+  if (!number) return { status: "invalid_number" };
+
+  const body = new URLSearchParams({
+    apikey: apiKey,
+    number,
+    message: `Food Reservation access code: ${accessCode}. Use this code to check your reservation.`,
+  });
+  if (senderName) body.set("sendername", senderName);
+
+  let response;
+  try {
+    response = await fetchImpl("https://api.semaphore.co/api/v4/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body,
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch (error) {
+    console.error("Semaphore SMS request failed.", error.name || "Unknown error");
+    return { status: "failed" };
+  }
+
+  if (!response.ok) {
+    console.error(`Semaphore SMS request returned HTTP ${response.status}.`);
+    return { status: "failed" };
+  }
+
+  let messages;
+  try {
+    messages = await response.json();
+  } catch (error) {
+    console.error("Semaphore SMS response was not valid JSON.", error.name || "Unknown error");
+    return { status: "failed" };
+  }
+  const providerStatus = Array.isArray(messages) ? messages[0]?.status : null;
+  if (providerStatus === "Sent") return { status: "sent" };
+  if (providerStatus === "Queued" || providerStatus === "Pending") {
+    return { status: "queued" };
+  }
+
+  console.error("Semaphore did not accept the reservation access-code SMS.");
+  return { status: "failed" };
+}
+
 function createReservationServer(options = {}) {
   const adminPassword = options.adminPassword || process.env.ADMIN_PASSWORD;
   if (!adminPassword || adminPassword.length < 12) {
     throw new Error("Set ADMIN_PASSWORD to a unique password with at least 12 characters.");
   }
+  const semaphoreApiKey = String(
+    options.semaphoreApiKey ?? process.env.SEMAPHORE_API_KEY ?? ""
+  ).trim();
+  const semaphoreSenderName = String(
+    options.semaphoreSenderName ?? process.env.SEMAPHORE_SENDER_NAME ?? ""
+  ).trim();
+  const smsFetch = options.smsFetch || globalThis.fetch;
 
   const databasePath = options.databasePath || process.env.DATABASE_PATH ||
     path.join(ROOT, "data", "reservations.sqlite");
@@ -415,6 +486,7 @@ function createReservationServer(options = {}) {
   const sessions = new Map();
   const loginAttempts = new Map();
   const lookupAttempts = new Map();
+  const smsAttempts = new Map();
   const secureCookies = process.env.NODE_ENV === "production";
   const liveServerOrigins = secureCookies ? new Set() : configuredLiveServerOrigins();
 
@@ -461,7 +533,7 @@ function createReservationServer(options = {}) {
     return current.count >= maximum ? Math.ceil((current.expiresAt - now) / 1000) : 0;
   }
 
-  function recordFailedAttempt(map, key, windowMs) {
+  function recordAttempt(map, key, windowMs) {
     const now = Date.now();
     const current = map.get(key);
     if (!current || current.expiresAt <= now) {
@@ -469,6 +541,28 @@ function createReservationServer(options = {}) {
       return;
     }
     current.count += 1;
+  }
+
+  async function notifyReservationAccessCode(request, contact, accessCode) {
+    if (!semaphoreApiKey) return { status: "not_configured" };
+    const number = normalizePhilippineMobileNumber(contact);
+    if (!number) return { status: "invalid_number" };
+
+    const phoneKey = `phone:${number}`;
+    const ipKey = `ip:${request.socket.remoteAddress || "unknown"}`;
+    const phoneRetryAfter = checkRateLimit(smsAttempts, phoneKey, SMS_RATE_WINDOW_MS, 3);
+    const ipRetryAfter = checkRateLimit(smsAttempts, ipKey, SMS_RATE_WINDOW_MS, 10);
+    if (phoneRetryAfter || ipRetryAfter) return { status: "rate_limited" };
+    recordAttempt(smsAttempts, phoneKey, SMS_RATE_WINDOW_MS);
+    recordAttempt(smsAttempts, ipKey, SMS_RATE_WINDOW_MS);
+
+    return sendSemaphoreAccessCode({
+      apiKey: semaphoreApiKey,
+      senderName: semaphoreSenderName,
+      phoneNumber: contact,
+      accessCode,
+      fetchImpl: smsFetch,
+    });
   }
 
   function getByAccessCode(code) {
@@ -552,8 +646,10 @@ function createReservationServer(options = {}) {
               reservation.guests,
               reservation.requests,
               reservation.paymentMethod,
-              reservation.depositAmount,
-              "Pending Deposit",
+              reservation.amountDue,
+              reservation.paymentMethod === "Cash at Counter"
+                ? "Pending Full Payment"
+                : "Pending Deposit",
               reservation.policyAcceptedAt,
               reservation.policyVersion,
               JSON.stringify(reservation.foods),
@@ -567,7 +663,15 @@ function createReservationServer(options = {}) {
             if (!String(error.code).includes("CONSTRAINT") || attempt === 4) throw error;
           }
         }
-        return jsonResponse(response, 201, reservationFromRow(row));
+        const smsNotification = await notifyReservationAccessCode(
+          request,
+          reservation.contact,
+          row.access_code
+        );
+        return jsonResponse(response, 201, {
+          ...reservationFromRow(row),
+          smsNotification,
+        });
       }
       const reservationMatch = url.pathname.match(/^\/api\/reservations\/([a-z0-9]{10})$/i);
       if (reservationMatch && request.method === "GET") {
@@ -605,7 +709,7 @@ function createReservationServer(options = {}) {
         const body = await readJsonBody(request);
         if (!body || typeof body.password !== "string" ||
             !passwordsMatch(body.password, adminPassword)) {
-          recordFailedAttempt(loginAttempts, ip, LOGIN_WINDOW_MS);
+          recordAttempt(loginAttempts, ip, LOGIN_WINDOW_MS);
           return jsonResponse(response, 401, { error: "Invalid admin password." });
         }
         loginAttempts.delete(ip);
@@ -705,24 +809,32 @@ function createReservationServer(options = {}) {
         }
         return jsonResponse(response, 200, { deleted: true });
       }
-      const depositConfirmationMatch =
-        url.pathname.match(/^\/api\/admin\/reservations\/(\d+)\/confirm-deposit$/);
-      if (request.method === "POST" && depositConfirmationMatch) {
+      const paymentConfirmationMatch =
+        url.pathname.match(/^\/api\/admin\/reservations\/(\d+)\/confirm-(?:payment|deposit)$/);
+      if (request.method === "POST" && paymentConfirmationMatch) {
         validateSameOrigin(request, liveServerOrigins);
         if (!getAdminSession(request)) {
           return jsonResponse(response, 401, { error: "Admin login required." });
         }
         const row = database.prepare("SELECT * FROM reservations WHERE id = ?")
-          .get(Number(depositConfirmationMatch[1]));
+          .get(Number(paymentConfirmationMatch[1]));
         if (!row) return jsonResponse(response, 404, { error: "Reservation not found." });
-        if (row.status !== "Pending" || row.payment_status !== "Pending Deposit") {
-          return jsonResponse(response, 409, { error: "This deposit cannot be confirmed." });
+        const isCounterPayment = row.payment_method === "Cash at Counter";
+        const acceptableStatuses = isCounterPayment
+          ? ["Pending Full Payment", "Pending Deposit"]
+          : ["Pending Deposit"];
+        if (row.status !== "Pending" || !acceptableStatuses.includes(row.payment_status)) {
+          return jsonResponse(response, 409, { error: "This payment cannot be confirmed." });
         }
         database.prepare(`
           UPDATE reservations
-          SET status = 'Confirmed', payment_status = 'Deposit Paid', deposit_paid_at = ?
+          SET status = 'Confirmed', payment_status = ?, deposit_paid_at = ?
           WHERE id = ?
-        `).run(new Date().toISOString(), row.id);
+        `).run(
+          isCounterPayment ? "Paid in Full" : "Deposit Paid",
+          new Date().toISOString(),
+          row.id
+        );
         const updated = database.prepare("SELECT * FROM reservations WHERE id = ?").get(row.id);
         return jsonResponse(response, 200, reservationFromRow(updated));
       }
@@ -736,9 +848,10 @@ function createReservationServer(options = {}) {
         const row = database.prepare("SELECT * FROM reservations WHERE id = ?")
           .get(Number(reservationCompletionMatch[1]));
         if (!row) return jsonResponse(response, 404, { error: "Reservation not found." });
-        if (row.status !== "Confirmed" || row.payment_status !== "Deposit Paid") {
+        if (row.status !== "Confirmed" ||
+            !["Deposit Paid", "Paid in Full"].includes(row.payment_status)) {
           return jsonResponse(response, 409, {
-            error: "Only confirmed reservations with a paid deposit can be marked completed.",
+            error: "Only confirmed reservations with payment received can be marked completed.",
           });
         }
         database.prepare("UPDATE reservations SET status = 'Completed' WHERE id = ?").run(row.id);

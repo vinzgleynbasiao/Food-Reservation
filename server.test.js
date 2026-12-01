@@ -12,7 +12,11 @@ let baseUrl;
 let server;
 
 before(async () => {
-  app = createReservationServer({ databasePath: ":memory:", adminPassword });
+  app = createReservationServer({
+    databasePath: ":memory:",
+    adminPassword,
+    semaphoreApiKey: "",
+  });
   server = app.server;
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -48,6 +52,7 @@ test("customer reservations use a server-priced menu and can be retrieved by acc
   assert.equal(reservation.depositAmount, 450);
   assert.equal(reservation.paymentStatus, "Pending Deposit");
   assert.equal(reservation.foods[0].price, 450);
+  assert.equal(reservation.smsNotification.status, "not_configured");
 
   const lookup = await fetch(`${baseUrl}/api/reservations/${reservation.accessCode.toLowerCase()}`);
   assert.equal(lookup.status, 200);
@@ -63,6 +68,80 @@ test("customer reservations use a server-priced menu and can be retrieved by acc
   assert.equal((await cancel.json()).status, "Cancelled");
 });
 
+test("sends reservation access codes through Semaphore without losing bookings on SMS failures", async () => {
+  const requests = [];
+  const smsFetch = async (url, options) => {
+    requests.push({ url, options });
+    if (requests.length === 2) return new Response("Provider unavailable", { status: 503 });
+    const status = requests.length === 1 ? "Queued" : "Sent";
+    return new Response(JSON.stringify([{ status }]), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  const smsApp = createReservationServer({
+    databasePath: ":memory:",
+    adminPassword,
+    semaphoreApiKey: "test-semaphore-key",
+    semaphoreSenderName: "Fork It",
+    smsFetch,
+  });
+  const smsServer = smsApp.server;
+  await new Promise((resolve) => smsServer.listen(0, "127.0.0.1", resolve));
+  const smsBaseUrl = `http://127.0.0.1:${smsServer.address().port}`;
+  const submitReservation = () => fetch(`${smsBaseUrl}/api/reservations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      customer: "SMS Test Customer",
+      contact: "0912 345 6789",
+      date: "2099-12-31",
+      location: "Test Venue",
+      guests: 4,
+      paymentMethod: "GCash",
+      policyAccepted: true,
+      foods: [{ name: "Pancit Bihon", quantity: 1 }],
+    }),
+  });
+
+  try {
+    const queuedResponse = await submitReservation();
+    assert.equal(queuedResponse.status, 201);
+    const queuedReservation = await queuedResponse.json();
+    assert.equal(queuedReservation.smsNotification.status, "queued");
+    const smsRequest = requests[0];
+    assert.equal(smsRequest.url, "https://api.semaphore.co/api/v4/messages");
+    assert.equal(smsRequest.options.method, "POST");
+    const smsBody = new URLSearchParams(smsRequest.options.body);
+    assert.equal(smsBody.get("apikey"), "test-semaphore-key");
+    assert.equal(smsBody.get("number"), "639123456789");
+    assert.equal(smsBody.get("sendername"), "Fork It");
+    assert.ok(smsBody.get("message").includes(queuedReservation.accessCode));
+
+    const failedResponse = await submitReservation();
+    assert.equal(failedResponse.status, 201);
+    const failedReservation = await failedResponse.json();
+    assert.match(failedReservation.accessCode, /^[A-HJ-NP-Z2-9]{10}$/);
+    assert.equal(failedReservation.smsNotification.status, "failed");
+
+    const sentResponse = await submitReservation();
+    assert.equal(sentResponse.status, 201);
+    assert.equal((await sentResponse.json()).smsNotification.status, "sent");
+
+    const rateLimitedResponse = await submitReservation();
+    assert.equal(rateLimitedResponse.status, 201);
+    const rateLimitedReservation = await rateLimitedResponse.json();
+    assert.match(rateLimitedReservation.accessCode, /^[A-HJ-NP-Z2-9]{10}$/);
+    assert.equal(rateLimitedReservation.smsNotification.status, "rate_limited");
+    assert.equal(requests.length, 3);
+  } finally {
+    await new Promise((resolve, reject) => {
+      smsServer.close((error) => error ? reject(error) : resolve());
+    });
+    smsApp.closeDatabase();
+  }
+});
+
 test("payment instructions include blank editable account details by method", async () => {
   const response = await fetch(`${baseUrl}/api/payment-instructions`);
   assert.equal(response.status, 200);
@@ -72,9 +151,74 @@ test("payment instructions include blank editable account details by method", as
   assert.equal(paymentDetails.accounts["Bank Transfer"].bankName, "");
   assert.equal(paymentDetails.accounts["Bank Transfer"].accountName, "");
   assert.equal(paymentDetails.accounts["Bank Transfer"].accountNumber, "");
-  assert.equal(paymentDetails.instructions.GCash, "");
-  assert.equal(paymentDetails.instructions["Bank Transfer"], "");
-  assert.ok(paymentDetails.instructions["Cash at Counter"]);
+  assert.match(paymentDetails.instructions.GCash, /50% deposit/);
+  assert.match(paymentDetails.instructions["Bank Transfer"], /50% deposit/);
+  assert.match(paymentDetails.instructions["Cash at Counter"], /full amount/i);
+});
+
+test("cash-at-counter reservations require and record full payment before completion", async () => {
+  const cashApp = createReservationServer({
+    databasePath: ":memory:",
+    adminPassword,
+    semaphoreApiKey: "",
+  });
+  const cashServer = cashApp.server;
+  await new Promise((resolve) => cashServer.listen(0, "127.0.0.1", resolve));
+  const cashBaseUrl = `http://127.0.0.1:${cashServer.address().port}`;
+
+  try {
+    const create = await fetch(`${cashBaseUrl}/api/reservations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        customer: "Cash Customer",
+        contact: "09123456789",
+        date: "2099-12-31",
+        location: "Test Venue",
+        guests: 4,
+        paymentMethod: "Cash at Counter",
+        policyAccepted: true,
+        foods: [{ name: "Pancit Bihon", quantity: 1 }],
+      }),
+    });
+    assert.equal(create.status, 201);
+    const reservation = await create.json();
+    assert.equal(reservation.total, 450);
+    assert.equal(reservation.amountDue, reservation.total);
+    assert.equal(reservation.depositAmount, reservation.total);
+    assert.equal(reservation.paymentStatus, "Pending Full Payment");
+
+    const login = await fetch(`${cashBaseUrl}/api/admin/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: adminPassword }),
+    });
+    assert.equal(login.status, 200);
+    const cookie = login.headers.get("set-cookie").split(";")[0];
+    const confirm = await fetch(
+      `${cashBaseUrl}/api/admin/reservations/${reservation.id}/confirm-payment`,
+      { method: "POST", headers: { Cookie: cookie } }
+    );
+    assert.equal(confirm.status, 200);
+    const confirmedReservation = await confirm.json();
+    assert.equal(confirmedReservation.status, "Confirmed");
+    assert.equal(confirmedReservation.paymentStatus, "Paid in Full");
+    assert.equal(confirmedReservation.amountDue, confirmedReservation.total);
+
+    const complete = await fetch(
+      `${cashBaseUrl}/api/admin/reservations/${reservation.id}/complete`,
+      { method: "POST", headers: { Cookie: cookie } }
+    );
+    assert.equal(complete.status, 200);
+    const completedReservation = await complete.json();
+    assert.equal(completedReservation.status, "Completed");
+    assert.equal(completedReservation.paymentStatus, "Paid in Full");
+  } finally {
+    await new Promise((resolve, reject) => {
+      cashServer.close((error) => error ? reject(error) : resolve());
+    });
+    cashApp.closeDatabase();
+  }
 });
 
 test("the VS Code Live Server origin can use the local API in development", async () => {

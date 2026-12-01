@@ -34,7 +34,7 @@
 <button type="button" class="button-primary" onclick="showPage('menu')">Explore the menu <span aria-hidden="true">→</span></button>
 <button type="button" class="button-secondary" onclick="showPage('orders')">Look up a reservation</button>
 </div>
-<p class="hero-note">See menu prices and your estimated deposit before you submit.</p>
+<p class="hero-note">See menu prices and the payment amount for your chosen method before you submit.</p>
 </div>
 </div> 
 <section class="home-details">
@@ -52,7 +52,7 @@
 <article class="benefit-card">
 <span class="benefit-number">02</span>
 <h3>Know what to expect</h3>
-<p>Review your order total and the 50% deposit amount before you send a reservation.</p>
+<p>Review your order total. GCash or bank transfer requires a 50% deposit; Cash at Counter requires full payment before food is released.</p>
 </article>
 <article class="benefit-card">
 <span class="benefit-number">03</span>
@@ -71,11 +71,11 @@
 </div>
 <details>
 <summary>When is my reservation confirmed?</summary>
-<p>Your request stays pending until the restaurant verifies your 50% deposit. You can check its status later with your reservation access code.</p>
+<p>Your request stays pending until the restaurant verifies the required payment: a 50% deposit for GCash or bank transfer, or full payment for Cash at Counter.</p>
 </details>
 <details>
 <summary>Can I cancel or change my reservation?</summary>
-<p>You can cancel a pending reservation using its access code. After the deposit is confirmed, the reservation cannot be cancelled on this site; contact the restaurant about changes.</p>
+<p>You can cancel a pending reservation using its access code. After payment is confirmed, contact the restaurant directly about changes or cancellation.</p>
 </details>
 <details>
 <summary>Do I need to create an account?</summary>
@@ -99,7 +99,7 @@
 <div id="menuEmptyState" class="empty" hidden>No dishes match those filters. Try another search.</div>
 <div class="total"> 
 <div><span class="total-label">Your menu estimate</span><span id="menuTotal">₱0.00</span></div>
-<p>Review your selections and deposit estimate before submitting.</p>
+<p>Review your selections and payment estimate before submitting.</p>
 </div> 
 <div class="page-actions">
 <button type="button" class="button-secondary" onclick="showPage('home')">Back to home</button>
@@ -109,7 +109,7 @@
 <div class="menu-cart-summary">
 <strong><span id="menuCartCount">0</span> menu items selected</strong>
 <span>Estimated total <strong id="menuCartTotal">₱0.00</strong></span>
-<small>50% deposit estimate: <span id="menuCartDeposit">₱0.00</span></small>
+<small>Online deposit estimate (50%): <span id="menuCartDeposit">₱0.00</span>. Cash at Counter requires full payment.</small>
 </div>
 <button type="button" class="button-primary" onclick="reviewOrder()">Review order <span aria-hidden="true">→</span></button>
 </aside>
@@ -118,13 +118,13 @@
 <div class="page-heading">
 <p class="eyebrow">Step 1 of 2</p>
 <h2>Take a look at your order</h2>
-<p>Check your dish selections and estimated deposit before adding your event details.</p>
+<p>Check your dish selections. GCash or bank transfer requires a 50% deposit; Cash at Counter requires full payment before food is released.</p>
 </div>
 <div class="summary"> 
 <div id="reviewItems"></div> 
 <div class="total">
 <div><span class="total-label">Estimated total</span><span id="reviewTotal">₱0.00</span></div>
-<p>50% deposit to confirm your reservation: <strong id="reviewDeposit">₱0.00</strong></p>
+<p>Online deposit estimate (50%): <strong id="reviewDeposit">₱0.00</strong></p>
 </div>
 </div> 
 <div class="page-actions">
@@ -143,7 +143,11 @@
 <h3>Your details</h3>
 <div class="form-grid">
 <div><label for="customer">Full name</label><input id="customer" autocomplete="name" required></div>
-<div><label for="contact">Contact number</label><input id="contact" type="tel" autocomplete="tel" required></div>
+<div>
+<label for="contact">Contact number</label>
+<input id="contact" type="tel" autocomplete="tel" placeholder="09XXXXXXXXX or +639XXXXXXXXX" required>
+<p>We’ll text your reservation access code to this Philippine mobile number. Standard message rates may apply.</p>
+</div>
 <div><label for="eventDate">Event date</label><input id="eventDate" type="date" required></div>
 <div><label for="guests">Number of guests</label><input id="guests" type="number" min="1" required></div>
 <div class="form-field-wide"><label for="location">Event location</label><input id="location" autocomplete="street-address" required></div>
@@ -176,17 +180,17 @@
 </section>
 <div class="total"> 
 <div><span class="total-label">Estimated total</span><span id="reservationTotal">₱0.00</span></div>
-<p>50% deposit to confirm: <strong id="reservationDeposit">₱0.00</strong></p>
+<p><span id="paymentDueLabel">Choose a payment method to see the amount due.</span> <strong id="reservationAmountDue">—</strong></p>
 </div> 
 </div>
 <div class="reservation-policy">
 <h3>Before you submit</h3>
-<p>Please review the deposit and cancellation terms for your reservation.</p>
+<p>Please review the payment and cancellation terms for your reservation.</p>
 <ul>
-<li>A 50% deposit is required to secure your reservation. It remains pending until the restaurant verifies payment.</li>
-<li>The deposit is non-refundable if you cancel after it has been paid.</li>
-<li>The remaining 50% is due on the event date at the restaurant counter.</li>
-<li>Contact the restaurant directly for changes or cancellation after your deposit is confirmed.</li>
+<li>For GCash or bank transfer, a 50% deposit is required to confirm your reservation. The remaining balance is due at the counter before the food is released.</li>
+<li>For Cash at Counter, the full amount is due at the counter before the food is released.</li>
+<li>Online deposits are non-refundable if you cancel after payment has been made.</li>
+<li>Contact the restaurant directly for changes or cancellation after payment is confirmed.</li>
 </ul>
 <label class="policy-acceptance">
 <input id="policyAccepted" type="checkbox" required>
@@ -211,15 +215,16 @@ I have read and agree to the reservation policy.
 <input id="accessCodeInput" type="text" minlength="10" maxlength="10"
        pattern="[A-HJ-NP-Z2-9]{10}" autocomplete="off" autocapitalize="characters"
        spellcheck="false" required>
-<p>Enter the code you received after booking. No account or login is needed.</p>
+<p>Enter the code shown or texted to you after booking. No account or login is needed.</p>
 <button type="submit" class="button-primary">Find my reservation <span aria-hidden="true">→</span></button>
 </form>
 <div id="reservationConfirmation" class="empty" hidden>
 <p class="eyebrow">Request received</p>
 <h3>Your reservation request is in.</h3>
-<p>Save this access code to look up your booking. Your reservation is pending until the restaurant verifies your deposit.</p>
+<p>Save this access code to look up your booking. Your reservation is pending until the restaurant verifies the required payment.</p>
 <p><strong>Your access code: <code id="reservationCode"></code></strong></p>
-<p><strong>50% deposit due:</strong> <span id="confirmationDeposit"></span></p>
+<p id="smsConfirmation" role="status" aria-live="polite"></p>
+<p><strong id="confirmationPaymentLabel"></strong> <span id="confirmationAmountDue"></span></p>
 </div>
 <p id="accessMessage" role="status" aria-live="polite"></p>
 <div id="orderList"></div> 
@@ -284,7 +289,7 @@ Available to customers
 <button type="button" onclick="showPage('menu')">Explore the menu</button>
 <button type="button" onclick="showPage('orders')">Check a reservation</button>
 </div>
-<p class="footer-note">Reservations remain pending until the restaurant verifies the 50% deposit.</p>
+<p class="footer-note">Reservations remain pending until the restaurant verifies the required payment.</p>
 </div>
 </footer> 
 <script> 
@@ -409,6 +414,21 @@ function showPaymentInstructions(){
  }
  document.getElementById("paymentInstructions").textContent=
   paymentDetails.instructions[method]??"Choose a method to see payment instructions.";
+ updatePaymentAmount(method,selectedFoods.reduce((sum,food)=>sum+food.subtotal,0));
+}
+function updatePaymentAmount(method,total){
+ const label=document.getElementById("paymentDueLabel");
+ const amount=document.getElementById("reservationAmountDue");
+ if(method==="Cash at Counter"){
+  label.textContent="Full payment due at counter before food is released:";
+  amount.textContent=money(total);
+ }else if(method==="GCash"||method==="Bank Transfer"){
+  label.textContent="50% deposit due to confirm reservation:";
+  amount.textContent=money(total/2);
+ }else{
+  label.textContent="Choose a payment method to see the amount due.";
+  amount.textContent="—";
+ }
 }
 function collectFoods(){ 
  selectedFoods=[]; 
@@ -447,7 +467,7 @@ function reviewOrder(){
  document.getElementById("reviewTotal").textContent=money(total); 
  document.getElementById("reviewDeposit").textContent=money(total/2);
  document.getElementById("reservationTotal").textContent=money(total); 
- document.getElementById("reservationDeposit").textContent=money(total/2);
+ updatePaymentAmount(document.getElementById("paymentMethod").value,total);
  showPage("review"); 
 } 
 async function lookupReservation(event){
@@ -493,7 +513,22 @@ document.getElementById("bookingForm").addEventListener("submit",async function(
  }); 
  calculateTotal(); 
  document.getElementById("reservationCode").textContent=order.accessCode;
- document.getElementById("confirmationDeposit").textContent=money(order.depositAmount);
+ const smsMessages={
+  sent:"Your access code was sent by text. If it does not arrive, use the code shown above.",
+  queued:"Your access code text is queued. It may take a little while to arrive.",
+  not_configured:"Text messaging is not configured yet. Save the access code shown above.",
+  invalid_number:"We could not text this number. Use a Philippine mobile number and save the code shown above.",
+  rate_limited:"Too many text requests were made for this number. Save the access code shown above.",
+  failed:"We could not send the text right now. Save the access code shown above."
+ };
+ document.getElementById("smsConfirmation").textContent=
+  smsMessages[order.smsNotification?.status]||smsMessages.failed;
+ document.getElementById("confirmationPaymentLabel").textContent=
+  order.paymentMethod==="Cash at Counter"
+   ?"Full payment due at counter before food is released:"
+   :"50% deposit due to confirm:";
+ document.getElementById("confirmationAmountDue").textContent=
+  money(order.amountDue??order.depositAmount);
  document.getElementById("reservationConfirmation").hidden=false;
  document.getElementById("accessCodeInput").value=order.accessCode;
  showPage("orders"); 
@@ -511,7 +546,7 @@ function renderReservation(order,isAdmin=false){
  <p><b>Location:</b> ${escapeHTML(order.location)}</p>
  <p><b>Number of Guests:</b> ${escapeHTML(order.guests)}</p>
  <p><b>Payment Method:</b> ${escapeHTML(order.paymentMethod||"Not recorded")}</p>
- <p><b>50% Deposit:</b> ${money(order.depositAmount||0)}</p>
+ <p><b>${order.paymentMethod==="Cash at Counter"?"Full payment":"50% deposit"}:</b> ${money(order.amountDue??order.depositAmount??0)}</p>
  <p><b>Payment Status:</b> ${escapeHTML(order.paymentStatus||"Not recorded")}</p>
  <h3>Ordered Foods</h3>
  ${order.foods.map(food=>`
@@ -526,10 +561,13 @@ function renderReservation(order,isAdmin=false){
  ${!isAdmin&&order.status==="Pending"
   ?`<button onclick="cancelOrder('${escapeHTML(order.accessCode)}')">Cancel Reservation</button>`
   :""}
- ${isAdmin&&order.status==="Pending"&&order.paymentStatus==="Pending Deposit"
-  ?`<button onclick="confirmDeposit(${Number(order.id)})">Mark Deposit Paid</button>`
+ ${isAdmin&&order.status==="Pending"&&(
+  order.paymentMethod==="Cash at Counter"
+   ?["Pending Full Payment","Pending Deposit"].includes(order.paymentStatus)
+   :order.paymentStatus==="Pending Deposit")
+  ?`<button onclick="confirmPayment(${Number(order.id)}, ${order.paymentMethod==="Cash at Counter"})">${order.paymentMethod==="Cash at Counter"?"Mark Full Payment Received":"Mark Deposit Paid"}</button>`
   :""}
- ${isAdmin&&order.status==="Confirmed"&&order.paymentStatus==="Deposit Paid"
+ ${isAdmin&&order.status==="Confirmed"&&["Deposit Paid","Paid in Full"].includes(order.paymentStatus)
   ?`<button class="button-secondary" onclick="completeReservation(${Number(order.id)})">Mark as Completed</button>`
   :""}
  </div>`;
@@ -761,12 +799,14 @@ async function deleteMenuItem(event,id){
   message.textContent=error.message;
  }
 }
-async function confirmDeposit(id){
+async function confirmPayment(id,isCounterPayment=false){
  const message=document.getElementById("adminDashboardMessage");
  message.textContent="";
  try{
-  await apiRequest(`/api/admin/reservations/${id}/confirm-deposit`,{method:"POST"});
-  message.textContent="Deposit confirmed.";
+  await apiRequest(`/api/admin/reservations/${id}/confirm-payment`,{method:"POST"});
+  message.textContent=isCounterPayment
+   ?"Full payment received. Reservation confirmed."
+   :"Deposit confirmed. Reservation confirmed.";
   await loadAdminReservations();
  }catch(error){
   message.textContent=error.message;
