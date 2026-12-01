@@ -136,6 +136,11 @@ test("only an authenticated admin can list reservations; admin can log out", asy
   const createdReservation = await create.json();
   const denied = await fetch(`${baseUrl}/api/admin/reservations`);
   assert.equal(denied.status, 401);
+  const deniedCompletion = await fetch(
+    `${baseUrl}/api/admin/reservations/${createdReservation.id}/complete`,
+    { method: "POST" }
+  );
+  assert.equal(deniedCompletion.status, 401);
 
   const badLogin = await fetch(`${baseUrl}/api/admin/login`, {
     method: "POST",
@@ -158,6 +163,12 @@ test("only an authenticated admin can list reservations; admin can log out", asy
   assert.equal(reservations.status, 200);
   assert.equal((await reservations.json()).length, 2);
 
+  const completePending = await fetch(
+    `${baseUrl}/api/admin/reservations/${createdReservation.id}/complete`,
+    { method: "POST", headers: { Cookie: cookie } }
+  );
+  assert.equal(completePending.status, 409);
+
   const confirm = await fetch(
     `${baseUrl}/api/admin/reservations/${createdReservation.id}/confirm-deposit`,
     { method: "POST", headers: { Cookie: cookie } }
@@ -179,6 +190,26 @@ test("only an authenticated admin can list reservations; admin can log out", asy
     { method: "DELETE" }
   );
   assert.equal(cancelConfirmed.status, 409);
+
+  const complete = await fetch(
+    `${baseUrl}/api/admin/reservations/${createdReservation.id}/complete`,
+    { method: "POST", headers: { Cookie: cookie } }
+  );
+  assert.equal(complete.status, 200);
+  const completedReservation = await complete.json();
+  assert.equal(completedReservation.status, "Completed");
+  assert.equal(completedReservation.paymentStatus, "Deposit Paid");
+
+  const duplicateCompletion = await fetch(
+    `${baseUrl}/api/admin/reservations/${createdReservation.id}/complete`,
+    { method: "POST", headers: { Cookie: cookie } }
+  );
+  assert.equal(duplicateCompletion.status, 409);
+
+  const completedLookup = await fetch(
+    `${baseUrl}/api/reservations/${createdReservation.accessCode}`
+  );
+  assert.equal((await completedLookup.json()).status, "Completed");
 
   const logout = await fetch(`${baseUrl}/api/admin/logout`, {
     method: "POST",
@@ -245,6 +276,10 @@ test("admin menu changes persist and sold-out foods cannot be reserved", async (
       }),
     });
     assert.equal(deniedCreate.status, 401);
+    const deniedDelete = await fetch(`${menuBaseUrl}/api/admin/menu/1`, {
+      method: "DELETE",
+    });
+    assert.equal(deniedDelete.status, 401);
     const deniedUpload = await fetch(`${menuBaseUrl}/api/admin/menu/image`, {
       method: "POST",
       headers: { "Content-Type": "image/png" },
@@ -362,7 +397,8 @@ test("admin menu changes persist and sold-out foods cannot be reserved", async (
       }),
     });
     assert.equal(pricedReservation.status, 201);
-    assert.equal((await pricedReservation.json()).total, 600);
+    const pricedOrder = await pricedReservation.json();
+    assert.equal(pricedOrder.total, 600);
 
     await new Promise((resolve) => menuServer.close(resolve));
     menuApp.closeDatabase();
@@ -390,6 +426,38 @@ test("admin menu changes persist and sold-out foods cannot be reserved", async (
     assert.equal(persistedImage.status, 200);
     assert.equal(persistedImage.headers.get("content-type"), "image/png");
     assert.deepEqual(Buffer.from(await persistedImage.arrayBuffer()), pngImage);
+
+    const deleteLogin = await fetch(`${menuBaseUrl}/api/admin/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: adminPassword }),
+    });
+    assert.equal(deleteLogin.status, 200);
+    const deleteCookie = deleteLogin.headers.get("set-cookie").split(";")[0];
+    const deleted = await fetch(`${menuBaseUrl}/api/admin/menu/${created.id}`, {
+      method: "DELETE",
+      headers: { Cookie: deleteCookie },
+    });
+    assert.equal(deleted.status, 200);
+    assert.deepEqual(await deleted.json(), { deleted: true });
+
+    const duplicateDelete = await fetch(`${menuBaseUrl}/api/admin/menu/${created.id}`, {
+      method: "DELETE",
+      headers: { Cookie: deleteCookie },
+    });
+    assert.equal(duplicateDelete.status, 404);
+
+    const menuAfterDelete = await fetch(`${menuBaseUrl}/api/menu`);
+    const remainingItems = await menuAfterDelete.json();
+    assert.equal(remainingItems.some((item) => item.id === created.id), false);
+
+    const reservationAfterDelete = await fetch(
+      `${menuBaseUrl}/api/reservations/${pricedOrder.accessCode}`
+    );
+    assert.equal(reservationAfterDelete.status, 200);
+    const savedOrder = await reservationAfterDelete.json();
+    assert.equal(savedOrder.foods[0].name, "Test Special");
+    assert.equal(savedOrder.foods[0].subtotal, 600);
   } finally {
     if (menuServer?.listening) await new Promise((resolve) => menuServer.close(resolve));
     if (menuApp) menuApp.closeDatabase();

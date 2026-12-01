@@ -834,6 +834,34 @@ form p {
   margin: 8px 0;
 }
 
+.reservation-status {
+  border-radius: 999px;
+  display: inline-block;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 4px 10px;
+}
+
+.reservation-status[data-status="Pending"] {
+  background: #fff3d4;
+  color: #775600;
+}
+
+.reservation-status[data-status="Confirmed"] {
+  background: #e5f1e4;
+  color: #28523a;
+}
+
+.reservation-status[data-status="Completed"] {
+  background: #dcebe5;
+  color: #204d40;
+}
+
+.reservation-status[data-status="Cancelled"] {
+  background: #f9e5e1;
+  color: #873e32;
+}
+
 .order-item {
   border-bottom: 1px solid var(--line);
   padding: 12px 0;
@@ -872,7 +900,33 @@ form p {
 }
 
 .admin-menu-item {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
   margin: 0;
+  padding: 20px;
+}
+
+.admin-menu-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.button-danger {
+  background: #fff;
+  border-color: #e2c4bc;
+  color: #873e32;
+}
+
+.button-danger:hover {
+  background: #f9e5e1;
+  border-color: #f9e5e1;
+  color: #713524;
 }
 
 .admin-menu-preview {

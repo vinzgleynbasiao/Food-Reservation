@@ -693,6 +693,18 @@ function createReservationServer(options = {}) {
           throw error;
         }
       }
+      if (request.method === "DELETE" && menuItemMatch) {
+        validateSameOrigin(request, liveServerOrigins);
+        if (!getAdminSession(request)) {
+          return jsonResponse(response, 401, { error: "Admin login required." });
+        }
+        const result = database.prepare("DELETE FROM menu_items WHERE id = ?")
+          .run(Number(menuItemMatch[1]));
+        if (result.changes === 0) {
+          return jsonResponse(response, 404, { error: "Menu item not found." });
+        }
+        return jsonResponse(response, 200, { deleted: true });
+      }
       const depositConfirmationMatch =
         url.pathname.match(/^\/api\/admin\/reservations\/(\d+)\/confirm-deposit$/);
       if (request.method === "POST" && depositConfirmationMatch) {
@@ -711,6 +723,25 @@ function createReservationServer(options = {}) {
           SET status = 'Confirmed', payment_status = 'Deposit Paid', deposit_paid_at = ?
           WHERE id = ?
         `).run(new Date().toISOString(), row.id);
+        const updated = database.prepare("SELECT * FROM reservations WHERE id = ?").get(row.id);
+        return jsonResponse(response, 200, reservationFromRow(updated));
+      }
+      const reservationCompletionMatch =
+        url.pathname.match(/^\/api\/admin\/reservations\/(\d+)\/complete$/);
+      if (request.method === "POST" && reservationCompletionMatch) {
+        validateSameOrigin(request, liveServerOrigins);
+        if (!getAdminSession(request)) {
+          return jsonResponse(response, 401, { error: "Admin login required." });
+        }
+        const row = database.prepare("SELECT * FROM reservations WHERE id = ?")
+          .get(Number(reservationCompletionMatch[1]));
+        if (!row) return jsonResponse(response, 404, { error: "Reservation not found." });
+        if (row.status !== "Confirmed" || row.payment_status !== "Deposit Paid") {
+          return jsonResponse(response, 409, {
+            error: "Only confirmed reservations with a paid deposit can be marked completed.",
+          });
+        }
+        database.prepare("UPDATE reservations SET status = 'Completed' WHERE id = ?").run(row.id);
         const updated = database.prepare("SELECT * FROM reservations WHERE id = ?").get(row.id);
         return jsonResponse(response, 200, reservationFromRow(updated));
       }

@@ -298,7 +298,7 @@ function escapeHTML(value){
  "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;" 
  })[c]); 
 } 
-function showPage(id){ 
+function setActivePage(id){
 document.querySelectorAll(".page").forEach(p=>p.classList.remove("active")
 ); 
  document.getElementById(id).classList.add("active"); 
@@ -309,6 +309,11 @@ document.querySelectorAll(".page").forEach(p=>p.classList.remove("active")
   if(active)button.setAttribute("aria-current","page");
   else button.removeAttribute("aria-current");
  });
+}
+function showPage(id){
+ setActivePage(id);
+ if(id==="admin")sessionStorage.setItem("foodReservationAdminPage","true");
+ else sessionStorage.removeItem("foodReservationAdminPage");
  if(id==="orders") displayOrders(document.getElementById("accessCodeInput").value);
  if(id==="admin") checkAdminSession();
  window.scrollTo(0,0); 
@@ -517,12 +522,15 @@ function renderReservation(order,isAdmin=false){
  </div>`).join("")}
  <p><b>Additional Requests:</b> ${escapeHTML(order.requests||"None")}</p>
  <p><b>Total Amount:</b> ${money(order.total)}</p>
- <p><b>Status:</b> ${escapeHTML(order.status)}</p>
+ <p><b>Reservation Status:</b> <span class="reservation-status" data-status="${escapeHTML(order.status)}">${escapeHTML(order.status)}</span></p>
  ${!isAdmin&&order.status==="Pending"
   ?`<button onclick="cancelOrder('${escapeHTML(order.accessCode)}')">Cancel Reservation</button>`
   :""}
  ${isAdmin&&order.status==="Pending"&&order.paymentStatus==="Pending Deposit"
   ?`<button onclick="confirmDeposit(${Number(order.id)})">Mark Deposit Paid</button>`
+  :""}
+ ${isAdmin&&order.status==="Confirmed"&&order.paymentStatus==="Deposit Paid"
+  ?`<button class="button-secondary" onclick="completeReservation(${Number(order.id)})">Mark as Completed</button>`
   :""}
  </div>`;
 }
@@ -627,7 +635,10 @@ function adminMenuItemHtml(item){
    <input name="available" type="checkbox" ${item.available?"checked":""}>
    Available to customers (uncheck to mark sold out)
   </label>
-  <button type="submit">Save Changes</button>
+  <div class="admin-menu-actions">
+   <button type="submit">Save Changes</button>
+   <button type="button" class="button-danger" onclick="deleteMenuItem(event, ${Number(item.id)})">Delete Food</button>
+  </div>
  </form>`;
 }
 async function loadAdminMenu(){
@@ -732,12 +743,42 @@ document.getElementById("adminMenuList").addEventListener("submit",async functio
   message.textContent=error.message;
  }
 });
+async function deleteMenuItem(event,id){
+ event.preventDefault();
+ event.stopPropagation();
+ const activePage=document.querySelector(".page.active")?.id;
+ if(!confirm("Delete this food from the customer menu? Existing reservations will stay unchanged."))return;
+ const message=document.getElementById("adminMenuMessage");
+ message.textContent="";
+ try{
+  await apiRequest(`/api/admin/menu/${encodeURIComponent(id)}`,{method:"DELETE"});
+  await Promise.all([loadAdminMenu(),loadMenu()]);
+  if(activePage&&!document.getElementById(activePage).classList.contains("active")){
+   setActivePage(activePage);
+  }
+  message.textContent="Food removed from the customer menu.";
+ }catch(error){
+  message.textContent=error.message;
+ }
+}
 async function confirmDeposit(id){
  const message=document.getElementById("adminDashboardMessage");
  message.textContent="";
  try{
   await apiRequest(`/api/admin/reservations/${id}/confirm-deposit`,{method:"POST"});
   message.textContent="Deposit confirmed.";
+  await loadAdminReservations();
+ }catch(error){
+  message.textContent=error.message;
+ }
+}
+async function completeReservation(id){
+ if(!confirm("Mark this reservation as completed? Do this after the order has been served."))return;
+ const message=document.getElementById("adminDashboardMessage");
+ message.textContent="";
+ try{
+  await apiRequest(`/api/admin/reservations/${id}/complete`,{method:"POST"});
+  message.textContent="Reservation marked as completed.";
   await loadAdminReservations();
  }catch(error){
   message.textContent=error.message;
@@ -756,6 +797,7 @@ async function logoutAdmin(){
 loadMenu();
 loadPaymentInstructions();
 setAdminAuthenticated(false);
+if(sessionStorage.getItem("foodReservationAdminPage")==="true")showPage("admin");
 </script> 
 </body> 
 </html> 
