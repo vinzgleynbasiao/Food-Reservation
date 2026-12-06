@@ -1,15 +1,15 @@
 :root {
   color-scheme: light;
-  --paper: #f7f4ed;
-  --surface: #fffefa;
-  --ink: #292d26;
-  --muted: #716f66;
-  --brand: #9c4933;
-  --brand-dark: #713524;
-  --green: #2d4438;
-  --gold: #d7a24f;
-  --line: #e8e1d5;
-  --shadow: 0 16px 40px rgba(48, 39, 27, .08);
+  --paper: #fff7ec;
+  --surface: #fffdf9;
+  --ink: #2d211b;
+  --muted: #76675d;
+  --brand: #c53b26;
+  --brand-dark: #92291b;
+  --green: #403128;
+  --gold: #f5b740;
+  --line: #efdfcc;
+  --shadow: 0 16px 40px rgba(62, 34, 20, .1);
 }
 
 * {
@@ -84,17 +84,25 @@ textarea:focus-visible {
 }
 
 .brand-mark {
-  align-items: center;
-  background: var(--gold);
-  border-radius: 14px;
-  color: var(--green);
-  display: inline-flex;
-  font-family: Georgia, serif;
-  font-size: 19px;
-  font-weight: 800;
-  height: 44px;
-  justify-content: center;
-  width: 44px;
+  background: #fff;
+  border: 2px solid var(--brand);
+  border-radius: 50%;
+  display: block;
+  flex: 0 0 64px;
+  height: 64px;
+  overflow: hidden;
+  position: relative;
+  width: 64px;
+}
+
+.brand-mark img {
+  height: auto;
+  left: 50%;
+  max-width: none;
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  width: 100px;
 }
 
 .brand strong,
@@ -176,18 +184,131 @@ textarea:focus-visible {
 .hero {
   align-items: center;
   background:
-    linear-gradient(90deg, rgba(28, 35, 29, .83) 0%, rgba(35, 39, 31, .62) 49%, rgba(36, 37, 31, .12) 100%),
-    url("https://cdn.sanity.io/images/f3knbc2s/production/a50ca0f73acc78e51b04b9ed8c41f0fa4a8c94f1-2500x1500.jpg") center 55% / cover;
+    radial-gradient(circle at 82% 45%, rgba(245, 183, 64, .22), transparent 25%),
+    linear-gradient(115deg, #32150f 0%, #732319 58%, #b93825 100%);
   color: white;
   display: flex;
+  gap: clamp(24px, 5vw, 72px);
+  justify-content: center;
   min-height: min(660px, 76vh);
+  overflow: hidden;
   padding: 64px 32px;
 }
 
 .hero-content {
-  margin: 0 auto;
-  max-width: 1216px;
-  width: 100%;
+  flex: 1 1 58%;
+  margin: 0;
+  max-width: 700px;
+  position: relative;
+  width: auto;
+  z-index: 1;
+}
+
+.hero-art {
+  align-items: center;
+  background: radial-gradient(circle, rgba(255, 233, 178, .18), rgba(255, 233, 178, 0) 69%);
+  border: 1px solid rgba(255, 235, 197, .2);
+  border-radius: 50%;
+  display: flex;
+  flex: 0 1 360px;
+  height: 360px;
+  justify-content: center;
+  margin-right: clamp(0px, 2vw, 30px);
+  position: relative;
+}
+
+.hero-art::before {
+  border: 1px solid rgba(255, 235, 197, .18);
+  border-radius: 50%;
+  content: "";
+  inset: 18px;
+  position: absolute;
+}
+
+.hero-art-label {
+  background: var(--gold);
+  border: 5px solid #fff3d6;
+  border-radius: 50%;
+  color: #4a2118;
+  display: flex;
+  flex-direction: column;
+  font-size: 11px;
+  font-weight: 800;
+  height: 86px;
+  justify-content: center;
+  letter-spacing: 1px;
+  line-height: 1.05;
+  position: absolute;
+  right: 7%;
+  text-align: center;
+  top: 11%;
+  transform: rotate(9deg);
+  width: 86px;
+  z-index: 2;
+}
+
+.hero-art-label strong {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 15px;
+}
+
+.hero-plate {
+  align-items: center;
+  background: #fff8e8;
+  border: 13px solid #f4e3bf;
+  border-radius: 50%;
+  box-shadow: 0 20px 45px rgba(24, 10, 7, .35), inset 0 0 0 2px #e8d5ae;
+  display: flex;
+  gap: 7px;
+  height: 218px;
+  justify-content: center;
+  transform: rotate(-8deg);
+  width: 218px;
+}
+
+.plate-chicken {
+  background:
+    repeating-linear-gradient(130deg, transparent 0 10px, rgba(66, 29, 15, .55) 11px 14px, transparent 15px 23px),
+    linear-gradient(145deg, #e09a47, #a74720 55%, #6f281a);
+  border: 3px solid #783019;
+  border-radius: 58% 48% 56% 44%;
+  box-shadow: inset 0 3px 5px rgba(255, 217, 153, .38), 0 5px 8px rgba(68, 34, 20, .2);
+  height: 66px;
+  transform: rotate(-20deg);
+  width: 78px;
+}
+
+.plate-rice {
+  background:
+    radial-gradient(ellipse at 32% 31%, #fffefa 0 4px, transparent 5px),
+    radial-gradient(ellipse at 65% 24%, #fffefa 0 4px, transparent 5px),
+    radial-gradient(ellipse at 77% 52%, #fffefa 0 4px, transparent 5px),
+    radial-gradient(ellipse at 45% 64%, #fffefa 0 4px, transparent 5px),
+    radial-gradient(ellipse at 25% 52%, #fffefa 0 4px, transparent 5px),
+    #f6e8c9;
+  border: 2px solid #e6d3ac;
+  border-radius: 50% 50% 38% 38%;
+  box-shadow: inset 0 -7px 0 rgba(206, 177, 127, .18);
+  height: 58px;
+  width: 66px;
+}
+
+.plate-leaf {
+  background: linear-gradient(135deg, #79a744, #2e6339);
+  border-radius: 100% 0 100% 0;
+  height: 31px;
+  transform: rotate(-38deg);
+  width: 20px;
+}
+
+.hero-art > p {
+  bottom: 8%;
+  color: #ffe4b1;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  margin: 0;
+  position: absolute;
 }
 
 .eyebrow {
@@ -265,6 +386,15 @@ textarea:focus-visible {
   border-color: white;
 }
 
+.hero .button-primary {
+  background: var(--gold);
+  color: #3a2016;
+}
+
+.hero .button-primary:hover {
+  background: #ffd074;
+}
+
 .hero-note {
   color: rgba(255, 255, 255, .82);
   font-size: 13px;
@@ -316,7 +446,7 @@ textarea:focus-visible {
 
 .benefit-number {
   align-items: center;
-  background: #f5ead7;
+  background: #ffedc8;
   border-radius: 50%;
   color: var(--brand-dark);
   display: inline-flex;
@@ -344,8 +474,8 @@ textarea:focus-visible {
 
 .home-callout {
   align-items: center;
-  background: #eae8dc;
-  border: 1px solid #dedbcd;
+  background: #f8ead4;
+  border: 1px solid #ecd7b5;
   border-radius: 18px;
   display: flex;
   gap: 24px;
@@ -390,6 +520,13 @@ textarea:focus-visible {
   margin: 0 auto 34px;
   max-width: 720px;
   text-align: center;
+}
+
+.menu-price-note {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 10px auto 0;
+  max-width: 680px;
 }
 
 .food-grid {
@@ -490,9 +627,9 @@ textarea:focus-visible {
 
 .food-card {
   background: var(--surface);
-  border: 1px solid rgba(69, 58, 42, .08);
-  border-radius: 17px;
-  box-shadow: 0 9px 25px rgba(48, 39, 27, .06);
+  border: 1px solid rgba(109, 66, 37, .12);
+  border-radius: 18px;
+  box-shadow: 0 9px 25px rgba(62, 34, 20, .07);
   overflow: hidden;
   padding-bottom: 17px;
   text-align: left;
@@ -512,6 +649,40 @@ textarea:focus-visible {
   width: 100%;
 }
 
+.food-card-art {
+  align-items: center;
+  background:
+    radial-gradient(circle at 75% 25%, rgba(245, 183, 64, .34), transparent 30%),
+    linear-gradient(135deg, #f8e6c5, #f5d6ba);
+  display: flex;
+  height: 150px;
+  justify-content: center;
+  overflow: hidden;
+  position: relative;
+}
+
+.food-card-art::before,
+.food-card-art::after {
+  border: 1px solid rgba(146, 41, 27, .14);
+  border-radius: 50%;
+  content: "";
+  height: 118px;
+  position: absolute;
+  width: 118px;
+}
+
+.food-card-art::after {
+  height: 150px;
+  width: 150px;
+}
+
+.food-card-art span {
+  filter: drop-shadow(0 5px 5px rgba(77, 42, 23, .16));
+  font-size: 64px;
+  position: relative;
+  z-index: 1;
+}
+
 .food-card h3 {
   color: var(--green);
   font-family: Georgia, "Times New Roman", serif;
@@ -525,6 +696,12 @@ textarea:focus-visible {
   font-size: 14px;
   font-weight: 700;
   margin: 0 18px;
+}
+
+.food-price-unit {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .food-card .sold-out {
@@ -824,9 +1001,21 @@ form p {
   border-left: 5px solid var(--gold);
 }
 
+.order-header {
+  align-items: flex-start;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
 .order h3 {
   color: var(--green);
   font-family: Georgia, "Times New Roman", serif;
+  margin: 0 0 12px;
+}
+
+.order-header-action {
+  flex: 0 0 auto;
   margin: 0 0 12px;
 }
 
@@ -940,7 +1129,7 @@ form p {
 }
 
 .site-footer {
-  background: var(--green);
+  background: #321b16;
   color: rgba(255, 255, 255, .88);
   margin-top: 22px;
   padding: 38px 32px 25px;
@@ -1016,8 +1205,50 @@ form p {
   }
 
   .hero {
+    align-items: flex-start;
+    flex-direction: column;
     min-height: 570px;
     padding: 52px 24px;
+  }
+
+  .hero-content {
+    flex: none;
+    width: 100%;
+  }
+
+  .hero-art {
+    align-self: center;
+    flex: 0 0 250px;
+    height: 250px;
+    margin: 0 auto;
+    width: 250px;
+  }
+
+  .hero-plate {
+    border-width: 9px;
+    height: 150px;
+    width: 150px;
+  }
+
+  .hero-plate span {
+    transform: scale(.7);
+  }
+
+  .plate-chicken {
+    transform: rotate(-20deg) scale(.7);
+  }
+
+  .plate-leaf {
+    transform: rotate(-38deg) scale(.7);
+  }
+
+  .hero-art-label {
+    height: 68px;
+    width: 68px;
+  }
+
+  .hero-art-label strong {
+    font-size: 12px;
   }
 
   .hero h2 {

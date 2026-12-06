@@ -3,18 +3,18 @@
 <head> 
 <meta charset="UTF-8"> 
 <meta name="viewport" content="width=device-width, initial-scale=1.0"> 
-<title>Filipino Food Reservation</title> 
+<title>Juicy Rosie Chicken Inasal House | Maasin City</title>
 <link rel="stylesheet" href="style.css">
 
 
 </head> 
 <body> 
 <header class="site-header">
-<a class="brand" href="#" onclick="showPage('home');return false;" aria-label="Fork It, Book It! home">
-<span class="brand-mark" aria-hidden="true">F!</span>
-<span><strong>Fork It, Book It!</strong><small>Filipino food for every gathering</small></span>
+<a class="brand" href="#" onclick="showPage('home');return false;" aria-label="Juicy Rosie home">
+<span class="brand-mark" aria-hidden="true"><img src="/assets/brand/juicy-rosie-logo.jpg" alt=""></span>
+<span><strong>Juicy Rosie</strong><small>Chicken Inasal House</small></span>
 </a>
-<p class="header-note">Make room for good food and good company.</p>
+<p class="header-note">Maasin City, Southern Leyte</p>
 </header> 
 <nav class="site-nav" aria-label="Main navigation">
 <div class="nav-inner">
@@ -27,47 +27,52 @@
 <section id="home" class="page active">
 <div class="hero"> 
 <div class="hero-content">
-<p class="eyebrow">Filipino favorites for your next celebration</p>
-<h2>Gather around something <span>delicious.</span></h2>
-<p>Choose the dishes you love, plan your order, and reserve a meal for the people who matter.</p>
+<p class="eyebrow">Maasin City · Chicken Inasal House</p>
+<h2>Inasal days,<br>made <span>juicy.</span></h2>
+<p>Chicken inasal, all-day silog, and sizzling Pinoy favorites from Juicy Rosie.</p>
 <div class="hero-actions">
-<button type="button" class="button-primary" onclick="showPage('menu')">Explore the menu <span aria-hidden="true">→</span></button>
-<button type="button" class="button-secondary" onclick="showPage('orders')">Look up a reservation</button>
+<button type="button" class="button-primary" onclick="showPage('menu')">See the menu <span aria-hidden="true">→</span></button>
+<button type="button" class="button-secondary" onclick="showPage('orders')">Find my reservation</button>
 </div>
-<p class="hero-note">See menu prices and the payment amount for your chosen method before you submit.</p>
+<p class="hero-note">Browse the menu and send a reservation request online.</p>
+</div>
+<div class="hero-art" aria-hidden="true">
+<div class="hero-art-label"><span>JUICY</span><strong>ROSIE</strong></div>
+<div class="hero-plate"><span class="plate-chicken"></span><span class="plate-rice"></span><span class="plate-leaf"></span></div>
+<p>CHICKEN INASAL HOUSE · MAASIN</p>
 </div>
 </div> 
 <section class="home-details">
 <div class="home-intro">
-<p class="eyebrow">Good food brings everyone together</p>
-<h2>Make planning your gathering feel simple.</h2>
-<p>Build your menu at your own pace. Your choices and estimated total stay clear from menu to reservation.</p>
+<p class="eyebrow">A little something for every craving</p>
+<h2>Your Maasin cravings, covered.</h2>
+<p>From all-day silog to chicken inasal and sizzling favorites, find your next Juicy Rosie meal.</p>
 </div>
 <div class="benefit-grid">
 <article class="benefit-card">
 <span class="benefit-number">01</span>
-<h3>Choose your favorites</h3>
-<p>Browse Filipino dishes, view prices, and select the quantities that fit your gathering.</p>
+<h3>Inasal & bilao</h3>
+<p>Pick a chicken inasal plate or share a bilao with your crew.</p>
 </article>
 <article class="benefit-card">
 <span class="benefit-number">02</span>
-<h3>Know what to expect</h3>
-<p>Review your order total. GCash or bank transfer requires a 50% deposit; Cash at Counter requires full payment before food is released.</p>
+<h3>All-day silog</h3>
+<p>Explore silog favorites, breakfast plates, and hearty rice meals.</p>
 </article>
 <article class="benefit-card">
 <span class="benefit-number">03</span>
-<h3>Keep your booking handy</h3>
-<p>No account is needed. Use your reservation access code to check your booking later.</p>
+<h3>Sizzling favorites</h3>
+<p>Find sisig and other sizzling plates, with prices shown as you browse.</p>
 </article>
 </div>
 <div class="home-callout">
-<div><h3>Ready to plan your table?</h3><p>Start with the menu and put together an order for your occasion.</p></div>
-<button type="button" class="button-primary" onclick="showPage('menu')">Start with the menu <span aria-hidden="true">→</span></button>
+<div><h3>Craving Juicy Rosie?</h3><p>Choose your favorites and put together a food reservation.</p></div>
+<button type="button" class="button-primary" onclick="showPage('menu')">Browse the menu <span aria-hidden="true">→</span></button>
 </div>
 <section class="customer-faq" aria-labelledby="faqHeading">
 <div class="page-heading">
 <p class="eyebrow">Good to know</p>
-<h2 id="faqHeading">A few things before you book</h2>
+<h2 id="faqHeading">Before you reserve</h2>
 </div>
 <details>
 <summary>When is my reservation confirmed?</summary>
@@ -86,13 +91,14 @@
 </section> 
 <section id="menu" class="page"> 
 <div class="page-heading">
-<p class="eyebrow">Made for sharing</p>
-<h2>Find your celebration favorites</h2>
+<p class="eyebrow">From the grill & kitchen</p>
+<h2>Juicy Rosie favorites</h2>
 <p>Choose your dishes and quantities. Your estimated total updates as you build your menu.</p>
+<p class="menu-price-note">The 99’ers are ₱99 each and include one cup of rice. Other menu prices are based on public posts and may have changed. Chicken wings, lumpia, and ramen also appear in public listings; prices for lumpia and ramen were not available to verify, so they are not reservable here yet.</p>
 </div>
 <div class="menu-controls">
 <label for="menuSearch">Search the menu</label>
-<input id="menuSearch" type="search" placeholder="Try pancit, chicken, or dessert" oninput="filterMenu()">
+<input id="menuSearch" type="search" placeholder="Try inasal, sisig, or silog" oninput="filterMenu()">
 <label class="filter-toggle"><input id="availableOnly" type="checkbox" onchange="filterMenu()"> Show available dishes only</label>
 </div>
 <div class="food-grid" id="foodGrid"></div> 
@@ -135,8 +141,8 @@
 <section id="reservation" class="page"> 
 <div class="page-heading">
 <p class="eyebrow">Step 2 of 2</p>
-<h2>Tell us about your gathering</h2>
-<p>Share your event details so the restaurant can review your reservation request.</p>
+<h2>Tell us about your order</h2>
+<p>Share your date, guest count, and location so the restaurant can review your food reservation.</p>
 </div>
 <form id="bookingForm" class="reservation-form">
 <div class="form-section">
@@ -251,10 +257,12 @@ I have read and agree to the reservation policy.
 <button type="button" class="button-secondary" onclick="loadAdminReservations()">Refresh reservations</button>
 <button type="button" class="button-secondary" onclick="logoutAdmin()">Log out</button>
 </div>
+<label class="filter-toggle"><input id="showArchivedReservations" type="checkbox" onchange="loadAdminReservations()"> Show archived reservations</label>
+<p>Archive cancelled, completed, or prepared reservations to clear the active list. Archived reservations can be restored.</p>
 <p id="adminDashboardMessage" role="status" aria-live="polite"></p>
 <div id="adminReservationList"></div>
 <section class="admin-menu-manager">
-<h3>Manage Food Menu</h3>
+<h3>Manage Juicy Rosie Menu</h3>
 <p>Add foods or edit existing details. Uncheck availability and save to mark an item sold out.</p>
 <p id="adminMenuMessage" role="status" aria-live="polite"></p>
 <form id="adminMenuForm">
@@ -284,12 +292,12 @@ Available to customers
 </section>
 <footer class="site-footer">
 <div class="footer-inner">
-<div><a class="footer-brand" href="#" onclick="showPage('home');return false;">Fork It, Book It!</a><p>Filipino food for the moments that bring us together.</p></div>
+<div><a class="footer-brand" href="#" onclick="showPage('home');return false;">Juicy Rosie</a><p>Chicken Inasal House · Maasin City</p></div>
 <div class="footer-links">
 <button type="button" onclick="showPage('menu')">Explore the menu</button>
 <button type="button" onclick="showPage('orders')">Check a reservation</button>
 </div>
-<p class="footer-note">Reservations remain pending until the restaurant verifies the required payment.</p>
+<p class="footer-note">Menu prices and availability may change. Reservations remain pending until the restaurant verifies the required payment.</p>
 </div>
 </footer> 
 <script> 
@@ -334,6 +342,16 @@ function imageUrlForDisplay(imageUrl){
   ?`${API_BASE_URL}${imageUrl}`
   :imageUrl;
 }
+function foodIconFor(name){
+ const itemName=name.toLowerCase();
+ if(itemName.includes("bilao"))return "🍱";
+ if(itemName.includes("hipon"))return "🍤";
+ if(itemName.includes("inasal")||itemName.includes("chicken")||itemName.includes("pata")||itemName.includes("lechon")||itemName.includes("bufalo"))return "🍗";
+ if(itemName.includes("rice"))return "🍚";
+ if(itemName.includes("silog")||itemName.includes("tocilog")||itemName.includes("waffle"))return "🍳";
+ if(itemName.includes("sisig")||itemName.includes("sizzling")||itemName.includes("gizzard"))return "🥘";
+ return "🍽️";
+}
 async function apiRequest(url,options={}) {
  const headers={...(options.headers||{})};
  if(typeof options.body==="string") headers["Content-Type"]="application/json";
@@ -351,11 +369,12 @@ async function apiRequest(url,options={}) {
 function renderMenu(){ 
  document.getElementById("foodGrid").innerHTML=foods.map((f,i)=>` 
  <div class="food-card" data-food-name="${escapeHTML(f.name.toLowerCase())}" data-available="${f.available}">
- ${f.img?`<img src="${escapeHTML(imageUrlForDisplay(f.img))}" alt="${escapeHTML(f.name)}"
-onerror="this.style.display='none'"> 
- `:""}
+ ${f.img?`<img src="${escapeHTML(imageUrlForDisplay(f.img))}" alt="Representative stock photo for ${escapeHTML(f.name)}" loading="lazy" decoding="async"
+onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
+ <div class="food-card-art" aria-hidden="true" style="display:none"><span>${foodIconFor(f.name)}</span></div>
+ `:`<div class="food-card-art" aria-hidden="true"><span>${foodIconFor(f.name)}</span></div>`}
  <h3>${escapeHTML(f.name)}</h3> 
- <p>${money(f.price)} / ${escapeHTML(f.unit)}</p>
+ <p>${money(f.price)} <span class="food-price-unit">/ ${escapeHTML(f.unit)}</span></p>
  ${f.available
   ?`<input type="number" min="0" step="1" value="0" id="qty${i}"
 oninput="calculateTotal()" placeholder="Enter quantity" aria-label="Quantity for ${escapeHTML(f.name)}">`
@@ -539,7 +558,14 @@ document.getElementById("bookingForm").addEventListener("submit",async function(
 function renderReservation(order,isAdmin=false){
  return `
  <div class="order">
- <h3>Reservation ${escapeHTML(order.accessCode)}</h3>
+ <div class="order-header">
+  <h3>Reservation ${escapeHTML(order.accessCode)}</h3>
+  ${isAdmin&&order.archivedAt
+   ?`<button class="button-secondary order-header-action" aria-label="Restore reservation ${escapeHTML(order.accessCode)}" onclick="restoreReservation(${Number(order.id)})">Restore</button>`
+   :isAdmin&&(order.status==="Cancelled"||order.status==="Completed"||order.preparedAt)
+    ?`<button class="button-danger order-header-action" aria-label="Archive reservation ${escapeHTML(order.accessCode)}" onclick="archiveReservation(${Number(order.id)})">Archive</button>`
+    :""}
+ </div>
  <p><b>Customer:</b> ${escapeHTML(order.customer)}</p>
  <p><b>Contact:</b> ${escapeHTML(order.contact)}</p>
  <p><b>Event Date:</b> ${escapeHTML(order.date)}</p>
@@ -558,17 +584,22 @@ function renderReservation(order,isAdmin=false){
  <p><b>Additional Requests:</b> ${escapeHTML(order.requests||"None")}</p>
  <p><b>Total Amount:</b> ${money(order.total)}</p>
  <p><b>Reservation Status:</b> <span class="reservation-status" data-status="${escapeHTML(order.status)}">${escapeHTML(order.status)}</span></p>
- ${!isAdmin&&order.status==="Pending"
+ ${isAdmin?`<p><b>Food Preparation:</b> ${order.preparedAt?"Prepared":"Not prepared"}</p>`:""}
+ ${isAdmin?`<p><b>Record:</b> ${order.archivedAt?"Archived":"Active"}</p>`:""}
+ ${!isAdmin&&order.status==="Pending"&&!order.preparedAt
   ?`<button onclick="cancelOrder('${escapeHTML(order.accessCode)}')">Cancel Reservation</button>`
   :""}
- ${isAdmin&&order.status==="Pending"&&(
+ ${isAdmin&&!order.archivedAt&&order.status==="Pending"&&(
   order.paymentMethod==="Cash at Counter"
    ?["Pending Full Payment","Pending Deposit"].includes(order.paymentStatus)
    :order.paymentStatus==="Pending Deposit")
   ?`<button onclick="confirmPayment(${Number(order.id)}, ${order.paymentMethod==="Cash at Counter"})">${order.paymentMethod==="Cash at Counter"?"Mark Full Payment Received":"Mark Deposit Paid"}</button>`
   :""}
- ${isAdmin&&order.status==="Confirmed"&&["Deposit Paid","Paid in Full"].includes(order.paymentStatus)
+ ${isAdmin&&!order.archivedAt&&order.status==="Confirmed"&&["Deposit Paid","Paid in Full"].includes(order.paymentStatus)
   ?`<button class="button-secondary" onclick="completeReservation(${Number(order.id)})">Mark as Completed</button>`
+  :""}
+ ${isAdmin&&!order.archivedAt&&!order.preparedAt&&["Pending","Confirmed"].includes(order.status)
+  ?`<button class="button-secondary" onclick="markReservationPrepared(${Number(order.id)})">Mark food as prepared</button>`
   :""}
  </div>`;
 }
@@ -637,10 +668,13 @@ async function loadAdminReservations(){
  const message=document.getElementById("adminDashboardMessage");
  message.textContent="";
  try{
-  const reservations=await apiRequest("/api/admin/reservations");
+  const showArchived=document.getElementById("showArchivedReservations").checked;
+  const reservations=await apiRequest(
+   `/api/admin/reservations${showArchived?"?archived=1":""}`
+  );
   list.innerHTML=reservations.length
    ?reservations.map(order=>renderReservation(order,true)).join("")
-   :'<div class="empty"><h3>No Reservations Yet</h3></div>';
+   :`<div class="empty"><h3>${showArchived?"No Archived Reservations":"No Reservations Yet"}</h3></div>`;
  }catch(error){
   list.innerHTML="";
   if(error.status===401){
@@ -807,6 +841,40 @@ async function confirmPayment(id,isCounterPayment=false){
   message.textContent=isCounterPayment
    ?"Full payment received. Reservation confirmed."
    :"Deposit confirmed. Reservation confirmed.";
+  await loadAdminReservations();
+ }catch(error){
+  message.textContent=error.message;
+ }
+}
+async function markReservationPrepared(id){
+ const message=document.getElementById("adminDashboardMessage");
+ message.textContent="";
+ try{
+  await apiRequest(`/api/admin/reservations/${id}/prepare`,{method:"POST"});
+  message.textContent="Food marked as prepared.";
+  await loadAdminReservations();
+ }catch(error){
+  message.textContent=error.message;
+ }
+}
+async function archiveReservation(id){
+ if(!confirm("Archive this reservation? It will leave the active list and can be restored later."))return;
+ const message=document.getElementById("adminDashboardMessage");
+ message.textContent="";
+ try{
+  await apiRequest(`/api/admin/reservations/${id}/archive`,{method:"POST"});
+  message.textContent="Reservation archived.";
+  await loadAdminReservations();
+ }catch(error){
+  message.textContent=error.message;
+ }
+}
+async function restoreReservation(id){
+ const message=document.getElementById("adminDashboardMessage");
+ message.textContent="";
+ try{
+  await apiRequest(`/api/admin/reservations/${id}/restore`,{method:"POST"});
+  message.textContent="Reservation restored to the active list.";
   await loadAdminReservations();
  }catch(error){
   message.textContent=error.message;

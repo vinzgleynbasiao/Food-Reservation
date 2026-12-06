@@ -6,6 +6,62 @@ const path = require("node:path");
 
 const ROOT = __dirname;
 const INITIAL_MENU = JSON.parse(fs.readFileSync(path.join(ROOT, "menu.json"), "utf8"));
+const NINETY_NINERS_NAMES = new Set([
+  "Rosie's Fried Chicken",
+  "Rosie's Porkchop",
+  "Pork BBQ (2 pcs)",
+  "Pork Sisig",
+  "Chicken Sisig",
+  "Sizzling Beefy Garlic Steak",
+  "Sizzling Burger Steak",
+  "Sweet and Sour Pork",
+  "Sweet and Sour Fish",
+  "Sweet and Sour Chicken",
+  "Chicken Pastil",
+  "Chicken with Mushroom Steak",
+  "Chicken Sweet Chili",
+  "Chicken Soy Garlic",
+  "Chicken Buffalo",
+  "Fish Ala King",
+  "Fish Fillet with Corn Sauce",
+]);
+const NINETY_NINERS = INITIAL_MENU.filter((item) => NINETY_NINERS_NAMES.has(item.name));
+const NINETY_NINERS_MIGRATION = "juicy-rosie-99ers-with-rice-v1";
+const LEGACY_GENERIC_MENU_NAMES = new Set([
+  "Lumpiang Shanghai",
+  "Pancit Bihon",
+  "Pancit Canton",
+  "Lechon Baboy",
+  "Lechon Belly",
+  "Fried Chicken",
+  "Chicken Adobo",
+  "Pork Adobo",
+  "Beef Caldereta",
+  "Pork Menudo",
+  "Pork Afritada",
+  "Pork BBQ",
+  "Chicken BBQ",
+  "Lechon Kawali",
+  "Crispy Pata",
+  "Beef Kare-Kare",
+  "Beef Steak",
+  "Chopsuey",
+  "Pinakbet",
+  "Ginataang Gulay",
+  "Filipino Spaghetti",
+  "Carbonara",
+  "Baked Macaroni",
+  "Embutido",
+  "Fish Fillet",
+  "Sweet and Sour Fish",
+  "Steamed Rice",
+  "Java Rice",
+  "Garlic Rice",
+  "Halo-Halo",
+  "Leche Flan",
+  "Buko Pandan",
+  "Fruit Salad",
+]);
 const ACCESS_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
@@ -41,6 +97,7 @@ const PAYMENT_ACCOUNTS = {
 const MIME_TYPES = {
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
+  ".jpg": "image/jpeg",
 };
 
 class HttpError extends Error {
@@ -288,6 +345,8 @@ function reservationFromRow(row) {
     foods: JSON.parse(row.foods_json),
     total: row.total,
     status: row.status,
+    preparedAt: row.prepared_at || null,
+    archivedAt: row.archived_at || null,
     createdAt: row.created_at,
   };
 }
@@ -444,6 +503,8 @@ function createReservationServer(options = {}) {
       foods_json TEXT NOT NULL,
       total INTEGER NOT NULL,
       status TEXT NOT NULL DEFAULT 'Pending',
+      prepared_at TEXT,
+      archived_at TEXT,
       created_at TEXT NOT NULL
     );
   `);
@@ -456,6 +517,8 @@ function createReservationServer(options = {}) {
     ["policy_accepted_at", "TEXT"],
     ["policy_version", "TEXT"],
     ["deposit_paid_at", "TEXT"],
+    ["prepared_at", "TEXT"],
+    ["archived_at", "TEXT"],
   ];
   for (const [column, definition] of migrations) {
     if (!reservationColumns.has(column)) {
@@ -471,15 +534,77 @@ function createReservationServer(options = {}) {
       img TEXT NOT NULL DEFAULT '',
       available INTEGER NOT NULL DEFAULT 1 CHECK (available IN (0, 1))
     );
+    CREATE TABLE IF NOT EXISTS menu_migrations (
+      name TEXT PRIMARY KEY,
+      applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
   `);
-  const menuItemCount = database.prepare("SELECT COUNT(*) AS count FROM menu_items").get().count;
-  if (menuItemCount === 0) {
-    const insertMenuItem = database.prepare(`
-      INSERT INTO menu_items (name, price, unit, img, available)
-      VALUES (?, ?, ?, ?, 1)
-    `);
-    for (const item of INITIAL_MENU) {
-      insertMenuItem.run(item.name, item.price, item.unit, item.img || "");
+  const existingMenuItems = database.prepare("SELECT name, price, unit, img FROM menu_items").all();
+  const isLegacyGenericMenu = existingMenuItems.length > 0 &&
+    existingMenuItems.every(({ name }) => LEGACY_GENERIC_MENU_NAMES.has(name));
+  const isStarterMenuWithoutImages = (
+    existingMenuItems.length === INITIAL_MENU.length ||
+    existingMenuItems.length === INITIAL_MENU.length - NINETY_NINERS.length
+  ) &&
+    existingMenuItems.every((existingItem) => {
+      const starterItem = INITIAL_MENU.find((item) => item.name === existingItem.name);
+      return starterItem &&
+        starterItem.price === existingItem.price &&
+        starterItem.unit === existingItem.unit &&
+        existingItem.img === "";
+    });
+  if (existingMenuItems.length === 0 || isLegacyGenericMenu) {
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      database.exec("DELETE FROM menu_items");
+      const insertMenuItem = database.prepare(`
+        INSERT INTO menu_items (name, price, unit, img, available)
+        VALUES (?, ?, ?, ?, 1)
+      `);
+      for (const item of INITIAL_MENU) {
+        insertMenuItem.run(item.name, item.price, item.unit, item.img || "");
+      }
+      database.exec("COMMIT");
+    } catch (error) {
+      database.exec("ROLLBACK");
+      throw error;
+    }
+  } else if (isStarterMenuWithoutImages) {
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      const updateMenuImage = database.prepare(
+        "UPDATE menu_items SET img = ? WHERE name = ? AND img = ''"
+      );
+      for (const item of INITIAL_MENU) {
+        updateMenuImage.run(item.img || "", item.name);
+      }
+      database.exec("COMMIT");
+    } catch (error) {
+      database.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  const ninetyNinersMigration = database.prepare(
+    "SELECT name FROM menu_migrations WHERE name = ?"
+  ).get(NINETY_NINERS_MIGRATION);
+  if (!ninetyNinersMigration) {
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      const insertMenuItem = database.prepare(`
+        INSERT INTO menu_items (name, price, unit, img, available)
+        VALUES (?, ?, ?, ?, 1)
+        ON CONFLICT(name) DO NOTHING
+      `);
+      for (const item of NINETY_NINERS) {
+        insertMenuItem.run(item.name, item.price, item.unit, item.img || "");
+      }
+      database.prepare("INSERT INTO menu_migrations (name) VALUES (?)")
+        .run(NINETY_NINERS_MIGRATION);
+      database.exec("COMMIT");
+    } catch (error) {
+      database.exec("ROLLBACK");
+      throw error;
     }
   }
 
@@ -690,7 +815,7 @@ function createReservationServer(options = {}) {
         validateSameOrigin(request, liveServerOrigins);
         const row = getByAccessCode(reservationMatch[1]);
         if (!row) return jsonResponse(response, 404, { error: "Reservation not found." });
-        if (row.status !== "Pending") {
+        if (row.status !== "Pending" || row.prepared_at) {
           return jsonResponse(response, 409, { error: "This reservation can no longer be cancelled." });
         }
         database.prepare("UPDATE reservations SET status = 'Cancelled' WHERE id = ?").run(row.id);
@@ -731,7 +856,11 @@ function createReservationServer(options = {}) {
         if (!getAdminSession(request)) {
           return jsonResponse(response, 401, { error: "Admin login required." });
         }
-        const rows = database.prepare("SELECT * FROM reservations ORDER BY id DESC").all();
+        const showArchived = url.searchParams.get("archived") === "1";
+        const rows = database.prepare(showArchived
+          ? "SELECT * FROM reservations WHERE archived_at IS NOT NULL ORDER BY id DESC"
+          : "SELECT * FROM reservations WHERE archived_at IS NULL ORDER BY id DESC"
+        ).all();
         return jsonResponse(response, 200, rows.map(reservationFromRow));
       }
       if (request.method === "GET" && url.pathname === "/api/admin/menu") {
@@ -823,7 +952,8 @@ function createReservationServer(options = {}) {
         const acceptableStatuses = isCounterPayment
           ? ["Pending Full Payment", "Pending Deposit"]
           : ["Pending Deposit"];
-        if (row.status !== "Pending" || !acceptableStatuses.includes(row.payment_status)) {
+        if (row.archived_at || row.status !== "Pending" ||
+            !acceptableStatuses.includes(row.payment_status)) {
           return jsonResponse(response, 409, { error: "This payment cannot be confirmed." });
         }
         database.prepare(`
@@ -838,6 +968,92 @@ function createReservationServer(options = {}) {
         const updated = database.prepare("SELECT * FROM reservations WHERE id = ?").get(row.id);
         return jsonResponse(response, 200, reservationFromRow(updated));
       }
+      const reservationPreparationMatch =
+        url.pathname.match(/^\/api\/admin\/reservations\/(\d+)\/prepare$/);
+      if (request.method === "POST" && reservationPreparationMatch) {
+        validateSameOrigin(request, liveServerOrigins);
+        if (!getAdminSession(request)) {
+          return jsonResponse(response, 401, { error: "Admin login required." });
+        }
+        const row = database.prepare("SELECT * FROM reservations WHERE id = ?")
+          .get(Number(reservationPreparationMatch[1]));
+        if (!row) return jsonResponse(response, 404, { error: "Reservation not found." });
+        if (row.archived_at || !["Pending", "Confirmed"].includes(row.status)) {
+          return jsonResponse(response, 409, {
+            error: "Only active reservations can be marked as prepared.",
+          });
+        }
+        if (row.prepared_at) {
+          return jsonResponse(response, 409, {
+            error: "This reservation has already been marked as prepared.",
+          });
+        }
+        const result = database.prepare(`
+          UPDATE reservations
+          SET prepared_at = ?
+          WHERE id = ? AND prepared_at IS NULL AND status IN ('Pending', 'Confirmed')
+        `).run(new Date().toISOString(), row.id);
+        if (result.changes !== 1) {
+          return jsonResponse(response, 409, {
+            error: "This reservation can no longer be marked as prepared.",
+          });
+        }
+        const updated = database.prepare("SELECT * FROM reservations WHERE id = ?").get(row.id);
+        return jsonResponse(response, 200, reservationFromRow(updated));
+      }
+      const reservationArchiveMatch =
+        url.pathname.match(/^\/api\/admin\/reservations\/(\d+)\/archive$/);
+      if (request.method === "POST" && reservationArchiveMatch) {
+        validateSameOrigin(request, liveServerOrigins);
+        if (!getAdminSession(request)) {
+          return jsonResponse(response, 401, { error: "Admin login required." });
+        }
+        const row = database.prepare("SELECT * FROM reservations WHERE id = ?")
+          .get(Number(reservationArchiveMatch[1]));
+        if (!row) return jsonResponse(response, 404, { error: "Reservation not found." });
+        if (row.archived_at) {
+          return jsonResponse(response, 409, { error: "This reservation is already archived." });
+        }
+        if (!["Cancelled", "Completed"].includes(row.status) && !row.prepared_at) {
+          return jsonResponse(response, 409, {
+            error: "Only cancelled, completed, or prepared reservations can be archived.",
+          });
+        }
+        const result = database.prepare(`
+          UPDATE reservations
+          SET archived_at = ?
+          WHERE id = ? AND archived_at IS NULL
+        `).run(new Date().toISOString(), row.id);
+        if (result.changes !== 1) {
+          return jsonResponse(response, 409, { error: "This reservation could not be archived." });
+        }
+        const updated = database.prepare("SELECT * FROM reservations WHERE id = ?").get(row.id);
+        return jsonResponse(response, 200, reservationFromRow(updated));
+      }
+      const reservationRestoreMatch =
+        url.pathname.match(/^\/api\/admin\/reservations\/(\d+)\/restore$/);
+      if (request.method === "POST" && reservationRestoreMatch) {
+        validateSameOrigin(request, liveServerOrigins);
+        if (!getAdminSession(request)) {
+          return jsonResponse(response, 401, { error: "Admin login required." });
+        }
+        const row = database.prepare("SELECT * FROM reservations WHERE id = ?")
+          .get(Number(reservationRestoreMatch[1]));
+        if (!row) return jsonResponse(response, 404, { error: "Reservation not found." });
+        if (!row.archived_at) {
+          return jsonResponse(response, 409, { error: "This reservation is not archived." });
+        }
+        const result = database.prepare(`
+          UPDATE reservations
+          SET archived_at = NULL
+          WHERE id = ? AND archived_at IS NOT NULL
+        `).run(row.id);
+        if (result.changes !== 1) {
+          return jsonResponse(response, 409, { error: "This reservation could not be restored." });
+        }
+        const updated = database.prepare("SELECT * FROM reservations WHERE id = ?").get(row.id);
+        return jsonResponse(response, 200, reservationFromRow(updated));
+      }
       const reservationCompletionMatch =
         url.pathname.match(/^\/api\/admin\/reservations\/(\d+)\/complete$/);
       if (request.method === "POST" && reservationCompletionMatch) {
@@ -848,7 +1064,7 @@ function createReservationServer(options = {}) {
         const row = database.prepare("SELECT * FROM reservations WHERE id = ?")
           .get(Number(reservationCompletionMatch[1]));
         if (!row) return jsonResponse(response, 404, { error: "Reservation not found." });
-        if (row.status !== "Confirmed" ||
+        if (row.archived_at || row.status !== "Confirmed" ||
             !["Deposit Paid", "Paid in Full"].includes(row.payment_status)) {
           return jsonResponse(response, 409, {
             error: "Only confirmed reservations with payment received can be marked completed.",
@@ -881,6 +1097,27 @@ function createReservationServer(options = {}) {
         response.writeHead(200, {
           "Cache-Control": "public, max-age=31536000, immutable",
           "Content-Type": contentType,
+          "X-Content-Type-Options": "nosniff",
+        });
+        response.end(image);
+        return;
+      }
+      const imageAssetMatch = request.method === "GET" &&
+        url.pathname.match(/^\/assets\/(menu|brand)\/([a-z0-9-]+\.jpg)$/);
+      if (imageAssetMatch) {
+        const filePath = path.join(ROOT, "assets", imageAssetMatch[1], imageAssetMatch[2]);
+        let image;
+        try {
+          image = await fs.promises.readFile(filePath);
+        } catch (error) {
+          if (error.code === "ENOENT") {
+            return jsonResponse(response, 404, { error: "Image not found." });
+          }
+          throw error;
+        }
+        response.writeHead(200, {
+          "Cache-Control": "public, max-age=31536000, immutable",
+          "Content-Type": MIME_TYPES[".jpg"],
           "X-Content-Type-Options": "nosniff",
         });
         response.end(image);

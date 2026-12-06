@@ -7,6 +7,25 @@ const { DatabaseSync } = require("node:sqlite");
 const { createReservationServer } = require("./server");
 
 const adminPassword = "test-admin-password-2026";
+const ninetyNinersNames = [
+  "Rosie's Fried Chicken",
+  "Rosie's Porkchop",
+  "Pork BBQ (2 pcs)",
+  "Pork Sisig",
+  "Chicken Sisig",
+  "Sizzling Beefy Garlic Steak",
+  "Sizzling Burger Steak",
+  "Sweet and Sour Pork",
+  "Sweet and Sour Fish",
+  "Sweet and Sour Chicken",
+  "Chicken Pastil",
+  "Chicken with Mushroom Steak",
+  "Chicken Sweet Chili",
+  "Chicken Soy Garlic",
+  "Chicken Buffalo",
+  "Fish Ala King",
+  "Fish Fillet with Corn Sauce",
+];
 let app;
 let baseUrl;
 let server;
@@ -29,6 +48,204 @@ after(async () => {
   app.closeDatabase();
 });
 
+test("the starter menu uses Juicy Rosie dishes and published seed prices", async () => {
+  const response = await fetch(`${baseUrl}/api/menu`);
+  assert.equal(response.status, 200);
+  const menu = await response.json();
+  assert.equal(menu.find((item) => item.name === "Siomai Silog").price, 55);
+  assert.equal(menu.find((item) => item.name === "Chicken Inasal Paa").price, 160);
+  assert.equal(menu.find((item) => item.name === "Chicken Wings (3 pcs)").price, 99);
+  assert.equal(menu.find((item) => item.name === "Chicken Inasal Pecho (Unlimited Rice)").price, 170);
+  assert.equal(menu.some((item) => item.name === "Pancit Bihon"), false);
+  assert.equal(menu.length, 46);
+  const ninetyNiners = menu.filter((item) => ninetyNinersNames.includes(item.name));
+  assert.equal(ninetyNiners.length, 17);
+  assert.ok(ninetyNiners.every((item) =>
+    item.price === 99 && item.unit === "meal (1 cup rice)"));
+  assert.ok(menu.every((item) => item.img.startsWith("/assets/menu/")));
+  const logoResponse = await fetch(`${baseUrl}/assets/brand/juicy-rosie-logo.jpg`);
+  assert.equal(logoResponse.status, 200);
+  assert.equal(logoResponse.headers.get("content-type"), "image/jpeg");
+  const imageUrls = [...new Set(menu.map((item) => item.img))];
+  const imageResponses = await Promise.all(imageUrls.map((imageUrl) => fetch(`${baseUrl}${imageUrl}`)));
+  assert.ok(imageResponses.every((imageResponse) =>
+    imageResponse.status === 200 && imageResponse.headers.get("content-type") === "image/jpeg"));
+});
+
+test("the previous generic starter menu is replaced on startup", () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "food-reservation-seed-menu-"));
+  const databasePath = path.join(directory, "reservations.sqlite");
+  const legacyDatabase = new DatabaseSync(databasePath);
+  legacyDatabase.exec(`
+    CREATE TABLE menu_items (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+      price INTEGER NOT NULL,
+      unit TEXT NOT NULL,
+      img TEXT NOT NULL DEFAULT '',
+      available INTEGER NOT NULL DEFAULT 1 CHECK (available IN (0, 1))
+    );
+  `);
+  legacyDatabase.prepare(`
+    INSERT INTO menu_items (name, price, unit, img, available)
+    VALUES ('Pancit Bihon', 450, 'trays', '', 1)
+  `).run();
+  legacyDatabase.close();
+
+  const migratedApp = createReservationServer({ databasePath, adminPassword });
+  try {
+    const migratedDatabase = new DatabaseSync(databasePath, { readOnly: true });
+    const migratedMenu = migratedDatabase.prepare("SELECT name, price FROM menu_items").all();
+    migratedDatabase.close();
+    assert.ok(migratedMenu.some((item) => item.name === "Siomai Silog" && item.price === 55));
+    assert.equal(migratedMenu.some((item) => item.name === "Pancit Bihon"), false);
+  } finally {
+    migratedApp.closeDatabase();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("existing Juicy Rosie starter menus receive bundled photos without changing availability", () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "food-reservation-image-seed-"));
+  const databasePath = path.join(directory, "reservations.sqlite");
+  const starterMenu = JSON.parse(fs.readFileSync(path.join(__dirname, "menu.json"), "utf8"));
+  const existingDatabase = new DatabaseSync(databasePath);
+  existingDatabase.exec(`
+    CREATE TABLE menu_items (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+      price INTEGER NOT NULL,
+      unit TEXT NOT NULL,
+      img TEXT NOT NULL DEFAULT '',
+      available INTEGER NOT NULL DEFAULT 1 CHECK (available IN (0, 1))
+    );
+  `);
+  const insertMenuItem = existingDatabase.prepare(`
+    INSERT INTO menu_items (name, price, unit, img, available)
+    VALUES (?, ?, ?, '', ?)
+  `);
+  for (const [index, item] of starterMenu.entries()) {
+    insertMenuItem.run(item.name, item.price, item.unit, index === 0 ? 0 : 1);
+  }
+  existingDatabase.close();
+
+  const migratedApp = createReservationServer({ databasePath, adminPassword });
+  try {
+    const migratedDatabase = new DatabaseSync(databasePath, { readOnly: true });
+    const migratedMenu = migratedDatabase.prepare("SELECT name, img, available FROM menu_items").all();
+    migratedDatabase.close();
+    assert.ok(migratedMenu.every((item) => item.img.startsWith("/assets/menu/")));
+    assert.equal(migratedMenu.find((item) => item.name === "Chicken Inasal Paa").available, 0);
+  } finally {
+    migratedApp.closeDatabase();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("the 99'ers migration preserves existing menu edits and reservations", () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "food-reservation-99ers-"));
+  const databasePath = path.join(directory, "reservations.sqlite");
+  const starterMenu = JSON.parse(fs.readFileSync(path.join(__dirname, "menu.json"), "utf8"));
+  const existingStarterMenu = starterMenu.filter((item) =>
+    !ninetyNinersNames.includes(item.name));
+  assert.equal(existingStarterMenu.length, 29);
+
+  const existingDatabase = new DatabaseSync(databasePath);
+  existingDatabase.exec(`
+    CREATE TABLE menu_items (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+      price INTEGER NOT NULL,
+      unit TEXT NOT NULL,
+      img TEXT NOT NULL DEFAULT '',
+      available INTEGER NOT NULL DEFAULT 1 CHECK (available IN (0, 1))
+    );
+    CREATE TABLE reservations (
+      id INTEGER PRIMARY KEY,
+      access_code TEXT NOT NULL UNIQUE,
+      customer TEXT NOT NULL,
+      contact TEXT NOT NULL,
+      event_date TEXT NOT NULL,
+      location TEXT NOT NULL,
+      guests INTEGER NOT NULL,
+      requests TEXT NOT NULL,
+      foods_json TEXT NOT NULL,
+      total INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'Pending',
+      created_at TEXT NOT NULL
+    );
+    INSERT INTO reservations
+      (access_code, customer, contact, event_date, location, guests,
+       requests, foods_json, total, status, created_at)
+    VALUES
+      ('KEEPBOOKING1', 'Existing Customer', '09123456789', '2099-12-31',
+       'Existing Venue', 5, '', '[]', 1000, 'Pending', '2026-01-01T00:00:00.000Z');
+  `);
+  const insertMenuItem = existingDatabase.prepare(`
+    INSERT INTO menu_items (name, price, unit, img, available)
+    VALUES (?, ?, ?, ?, ?)
+  `);
+  for (const item of existingStarterMenu) {
+    insertMenuItem.run(
+      item.name,
+      item.price,
+      item.unit,
+      item.img,
+      item.name === "Chicken Inasal Paa" ? 0 : 1
+    );
+  }
+  insertMenuItem.run("Chicken Buffalo", 135, "serving", "/custom/buffalo.jpg", 0);
+  existingDatabase.close();
+
+  let migratedApp;
+  let restartedApp;
+  try {
+    migratedApp = createReservationServer({ databasePath, adminPassword });
+    migratedApp.closeDatabase();
+    migratedApp = null;
+
+    const migratedDatabase = new DatabaseSync(databasePath, { readOnly: true });
+    const migratedMenu = migratedDatabase.prepare(
+      "SELECT name, price, unit, img, available FROM menu_items"
+    ).all();
+    const preservedBookingCount = migratedDatabase.prepare(
+      "SELECT COUNT(*) AS count FROM reservations WHERE access_code = 'KEEPBOOKING1'"
+    ).get().count;
+    migratedDatabase.close();
+    assert.equal(migratedMenu.length, 46);
+    assert.equal(migratedMenu.find((item) => item.name === "Chicken Inasal Paa").available, 0);
+    assert.deepEqual(
+      { ...migratedMenu.find((item) => item.name === "Chicken Buffalo") },
+      {
+        name: "Chicken Buffalo",
+        price: 135,
+        unit: "serving",
+        img: "/custom/buffalo.jpg",
+        available: 0,
+      }
+    );
+    assert.equal(preservedBookingCount, 1);
+
+    const deletedItemDatabase = new DatabaseSync(databasePath);
+    deletedItemDatabase.prepare("DELETE FROM menu_items WHERE name = ?").run("Rosie's Porkchop");
+    deletedItemDatabase.close();
+
+    restartedApp = createReservationServer({ databasePath, adminPassword });
+    restartedApp.closeDatabase();
+    restartedApp = null;
+    const restartedDatabase = new DatabaseSync(databasePath, { readOnly: true });
+    const deletedItem = restartedDatabase.prepare(
+      "SELECT name FROM menu_items WHERE name = ?"
+    ).get("Rosie's Porkchop");
+    restartedDatabase.close();
+    assert.equal(deletedItem, undefined);
+  } finally {
+    if (migratedApp) migratedApp.closeDatabase();
+    if (restartedApp) restartedApp.closeDatabase();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("customer reservations use a server-priced menu and can be retrieved by access code", async () => {
   const response = await fetch(`${baseUrl}/api/reservations`, {
     method: "POST",
@@ -42,16 +259,16 @@ test("customer reservations use a server-priced menu and can be retrieved by acc
       requests: "",
       paymentMethod: "GCash",
       policyAccepted: true,
-      foods: [{ name: "Pancit Bihon", quantity: 2, price: 1 }],
+      foods: [{ name: "Siomai Silog", quantity: 2, price: 1 }],
     }),
   });
   assert.equal(response.status, 201);
   const reservation = await response.json();
   assert.match(reservation.accessCode, /^[A-HJ-NP-Z2-9]{10}$/);
-  assert.equal(reservation.total, 900);
-  assert.equal(reservation.depositAmount, 450);
+  assert.equal(reservation.total, 110);
+  assert.equal(reservation.depositAmount, 55);
   assert.equal(reservation.paymentStatus, "Pending Deposit");
-  assert.equal(reservation.foods[0].price, 450);
+  assert.equal(reservation.foods[0].price, 55);
   assert.equal(reservation.smsNotification.status, "not_configured");
 
   const lookup = await fetch(`${baseUrl}/api/reservations/${reservation.accessCode.toLowerCase()}`);
@@ -100,7 +317,7 @@ test("sends reservation access codes through Semaphore without losing bookings o
       guests: 4,
       paymentMethod: "GCash",
       policyAccepted: true,
-      foods: [{ name: "Pancit Bihon", quantity: 1 }],
+      foods: [{ name: "Siomai Silog", quantity: 1 }],
     }),
   });
 
@@ -178,12 +395,12 @@ test("cash-at-counter reservations require and record full payment before comple
         guests: 4,
         paymentMethod: "Cash at Counter",
         policyAccepted: true,
-        foods: [{ name: "Pancit Bihon", quantity: 1 }],
+        foods: [{ name: "Siomai Silog", quantity: 1 }],
       }),
     });
     assert.equal(create.status, 201);
     const reservation = await create.json();
-    assert.equal(reservation.total, 450);
+    assert.equal(reservation.total, 55);
     assert.equal(reservation.amountDue, reservation.total);
     assert.equal(reservation.depositAmount, reservation.total);
     assert.equal(reservation.paymentStatus, "Pending Full Payment");
@@ -274,7 +491,7 @@ test("only an authenticated admin can list reservations; admin can log out", asy
       guests: 4,
       paymentMethod: "Bank Transfer",
       policyAccepted: true,
-      foods: [{ name: "Pancit Bihon", quantity: 1 }],
+      foods: [{ name: "Siomai Silog", quantity: 1 }],
     }),
   });
   const createdReservation = await create.json();
@@ -285,6 +502,16 @@ test("only an authenticated admin can list reservations; admin can log out", asy
     { method: "POST" }
   );
   assert.equal(deniedCompletion.status, 401);
+  const deniedPreparation = await fetch(
+    `${baseUrl}/api/admin/reservations/${createdReservation.id}/prepare`,
+    { method: "POST" }
+  );
+  assert.equal(deniedPreparation.status, 401);
+  const deniedArchive = await fetch(
+    `${baseUrl}/api/admin/reservations/${createdReservation.id}/archive`,
+    { method: "POST" }
+  );
+  assert.equal(deniedArchive.status, 401);
 
   const badLogin = await fetch(`${baseUrl}/api/admin/login`, {
     method: "POST",
@@ -312,6 +539,66 @@ test("only an authenticated admin can list reservations; admin can log out", asy
     { method: "POST", headers: { Cookie: cookie } }
   );
   assert.equal(completePending.status, 409);
+  const archivePending = await fetch(
+    `${baseUrl}/api/admin/reservations/${createdReservation.id}/archive`,
+    { method: "POST", headers: { Cookie: cookie } }
+  );
+  assert.equal(archivePending.status, 409);
+
+  const prepare = await fetch(
+    `${baseUrl}/api/admin/reservations/${createdReservation.id}/prepare`,
+    { method: "POST", headers: { Cookie: cookie } }
+  );
+  assert.equal(prepare.status, 200);
+  const preparedReservation = await prepare.json();
+  assert.ok(preparedReservation.preparedAt);
+  assert.equal(preparedReservation.status, "Pending");
+  assert.equal(preparedReservation.paymentStatus, "Pending Deposit");
+
+  const archivePrepared = await fetch(
+    `${baseUrl}/api/admin/reservations/${createdReservation.id}/archive`,
+    { method: "POST", headers: { Cookie: cookie } }
+  );
+  assert.equal(archivePrepared.status, 200);
+  const archivedPreparedReservation = await archivePrepared.json();
+  assert.ok(archivedPreparedReservation.archivedAt);
+  const activeReservations = await fetch(`${baseUrl}/api/admin/reservations`, {
+    headers: { Cookie: cookie },
+  });
+  assert.equal((await activeReservations.json()).some(
+    (reservation) => reservation.id === createdReservation.id
+  ), false);
+  const archivedReservations = await fetch(`${baseUrl}/api/admin/reservations?archived=1`, {
+    headers: { Cookie: cookie },
+  });
+  assert.equal((await archivedReservations.json()).some(
+    (reservation) => reservation.id === createdReservation.id
+  ), true);
+  const confirmArchived = await fetch(
+    `${baseUrl}/api/admin/reservations/${createdReservation.id}/confirm-deposit`,
+    { method: "POST", headers: { Cookie: cookie } }
+  );
+  assert.equal(confirmArchived.status, 409);
+  const restorePrepared = await fetch(
+    `${baseUrl}/api/admin/reservations/${createdReservation.id}/restore`,
+    { method: "POST", headers: { Cookie: cookie } }
+  );
+  assert.equal(restorePrepared.status, 200);
+  const restoredPreparedReservation = await restorePrepared.json();
+  assert.equal(restoredPreparedReservation.archivedAt, null);
+  assert.equal(restoredPreparedReservation.preparedAt, preparedReservation.preparedAt);
+
+  const cancelPrepared = await fetch(
+    `${baseUrl}/api/reservations/${createdReservation.accessCode}`,
+    { method: "DELETE" }
+  );
+  assert.equal(cancelPrepared.status, 409);
+
+  const duplicatePreparation = await fetch(
+    `${baseUrl}/api/admin/reservations/${createdReservation.id}/prepare`,
+    { method: "POST", headers: { Cookie: cookie } }
+  );
+  assert.equal(duplicatePreparation.status, 409);
 
   const confirm = await fetch(
     `${baseUrl}/api/admin/reservations/${createdReservation.id}/confirm-deposit`,
@@ -322,6 +609,7 @@ test("only an authenticated admin can list reservations; admin can log out", asy
   assert.equal(confirmedReservation.status, "Confirmed");
   assert.equal(confirmedReservation.paymentStatus, "Deposit Paid");
   assert.ok(confirmedReservation.depositPaidAt);
+  assert.equal(confirmedReservation.preparedAt, preparedReservation.preparedAt);
 
   const duplicateConfirmation = await fetch(
     `${baseUrl}/api/admin/reservations/${createdReservation.id}/confirm-deposit`,
@@ -343,17 +631,65 @@ test("only an authenticated admin can list reservations; admin can log out", asy
   const completedReservation = await complete.json();
   assert.equal(completedReservation.status, "Completed");
   assert.equal(completedReservation.paymentStatus, "Deposit Paid");
+  assert.equal(completedReservation.preparedAt, preparedReservation.preparedAt);
 
   const duplicateCompletion = await fetch(
     `${baseUrl}/api/admin/reservations/${createdReservation.id}/complete`,
     { method: "POST", headers: { Cookie: cookie } }
   );
   assert.equal(duplicateCompletion.status, 409);
+  const prepareCompleted = await fetch(
+    `${baseUrl}/api/admin/reservations/${createdReservation.id}/prepare`,
+    { method: "POST", headers: { Cookie: cookie } }
+  );
+  assert.equal(prepareCompleted.status, 409);
+
+  const archiveCompleted = await fetch(
+    `${baseUrl}/api/admin/reservations/${createdReservation.id}/archive`,
+    { method: "POST", headers: { Cookie: cookie } }
+  );
+  assert.equal(archiveCompleted.status, 200);
+  const archivedCompletedReservation = await archiveCompleted.json();
+  assert.ok(archivedCompletedReservation.archivedAt);
+  const restoreCompleted = await fetch(
+    `${baseUrl}/api/admin/reservations/${createdReservation.id}/restore`,
+    { method: "POST", headers: { Cookie: cookie } }
+  );
+  assert.equal(restoreCompleted.status, 200);
+  assert.equal((await restoreCompleted.json()).archivedAt, null);
 
   const completedLookup = await fetch(
     `${baseUrl}/api/reservations/${createdReservation.accessCode}`
   );
   assert.equal((await completedLookup.json()).status, "Completed");
+
+  const cancelledCreate = await fetch(`${baseUrl}/api/reservations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      customer: "Cancelled Admin Test Customer",
+      contact: "09123456789",
+      date: "2099-12-31",
+      location: "Test Venue",
+      guests: 3,
+      paymentMethod: "Cash at Counter",
+      policyAccepted: true,
+      foods: [{ name: "Siomai Silog", quantity: 1 }],
+    }),
+  });
+  const cancelledReservation = await cancelledCreate.json();
+  const cancel = await fetch(
+    `${baseUrl}/api/reservations/${cancelledReservation.accessCode}`,
+    { method: "DELETE" }
+  );
+  assert.equal(cancel.status, 200);
+  assert.equal((await cancel.json()).status, "Cancelled");
+  const archiveCancelled = await fetch(
+    `${baseUrl}/api/admin/reservations/${cancelledReservation.id}/archive`,
+    { method: "POST", headers: { Cookie: cookie } }
+  );
+  assert.equal(archiveCancelled.status, 200);
+  assert.equal((await archiveCancelled.json()).status, "Cancelled");
 
   const logout = await fetch(`${baseUrl}/api/admin/logout`, {
     method: "POST",
@@ -631,7 +967,7 @@ test("reservations persist in SQLite after the server restarts", async () => {
         guests: 5,
         paymentMethod: "Cash at Counter",
         policyAccepted: true,
-        foods: [{ name: "Pancit Bihon", quantity: 1 }],
+        foods: [{ name: "Siomai Silog", quantity: 1 }],
       }),
     });
     const reservation = await response.json();
@@ -698,6 +1034,8 @@ test("existing reservations databases are migrated without losing bookings", asy
     assert.equal(reservation.customer, "Existing Customer");
     assert.equal(reservation.depositAmount, 0);
     assert.equal(reservation.paymentStatus, "Not recorded");
+    assert.equal(reservation.preparedAt, null);
+    assert.equal(reservation.archivedAt, null);
   } finally {
     if (migratedServer?.listening) await new Promise((resolve) => migratedServer.close(resolve));
     if (migratedApp) migratedApp.closeDatabase();
