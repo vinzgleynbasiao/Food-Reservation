@@ -73,15 +73,15 @@ const DEFAULT_LIVE_SERVER_ORIGINS = [
   "http://127.0.0.1:5500",
   "http://localhost:5500",
 ];
-const POLICY_VERSION = "2026-12-01-v1";
+const POLICY_VERSION = "2026-12-01-v2";
 const PAYMENT_METHODS = new Set(["GCash", "Bank Transfer", "Cash at Counter"]);
 const PAYMENT_INSTRUCTIONS = {
   "GCash": process.env.GCASH_PAYMENT_INSTRUCTIONS ||
-    "Pay the 50% deposit shown for your reservation. The remaining balance is due at the counter before the food is released.",
+    "Pay the selected amount (50% deposit or full payment). Any remaining balance is due at the counter before the food is released.",
   "Bank Transfer": process.env.BANK_TRANSFER_PAYMENT_INSTRUCTIONS ||
-    "Pay the 50% deposit shown for your reservation. The remaining balance is due at the counter before the food is released.",
+    "Pay the selected amount (50% deposit or full payment). Any remaining balance is due at the counter before the food is released.",
   "Cash at Counter": process.env.CASH_AT_COUNTER_INSTRUCTIONS ||
-    "Pay the full amount at the restaurant counter before the food is released. Provide your reservation access code.",
+    "Pay the selected 50% deposit or full payment at the restaurant counter. Any remaining balance is due before the food is released. Provide your reservation access code.",
 };
 const PAYMENT_ACCOUNTS = {
   "GCash": {
@@ -248,17 +248,22 @@ function validateReservation(input, menuItems) {
   }
   const customer = requiredText(input.customer, "Full name", 120);
   const contact = requiredText(input.contact, "Contact number", 40);
-  const date = requiredText(input.date, "Event date", 10);
+  const date = requiredText(input.date, "Reservation date", 10);
   const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(date)
     ? new Date(`${date}T00:00:00Z`)
     : null;
   if (!parsedDate || Number.isNaN(parsedDate.getTime()) ||
       parsedDate.toISOString().slice(0, 10) !== date || date < manilaToday()) {
-    throw new HttpError(400, "Choose a valid event date that is today or later.");
+    throw new HttpError(400, "Choose a valid reservation date that is today or later.");
   }
-  const location = requiredText(input.location, "Event location", 200);
   if (!PAYMENT_METHODS.has(input.paymentMethod)) {
     throw new HttpError(400, "Choose a valid payment method.");
+  }
+  const paymentChoice = input.paymentChoice === undefined
+    ? input.paymentMethod === "Cash at Counter" ? "full" : "half"
+    : input.paymentChoice;
+  if (paymentChoice !== "half" && paymentChoice !== "full") {
+    throw new HttpError(400, "Choose to pay half or in full.");
   }
   if (input.policyAccepted !== true) {
     throw new HttpError(400, "You must accept the reservation policy.");
@@ -313,15 +318,16 @@ function validateReservation(input, menuItems) {
     customer,
     contact,
     date,
-    location,
+    location: "Dine-in",
     guests,
     requests,
     paymentMethod: input.paymentMethod,
+    paymentChoice,
     policyAcceptedAt: new Date().toISOString(),
     policyVersion: POLICY_VERSION,
     foods,
     total,
-    amountDue: input.paymentMethod === "Cash at Counter" ? total : total / 2,
+    amountDue: paymentChoice === "full" ? total : total / 2,
   };
 }
 
@@ -336,8 +342,12 @@ function reservationFromRow(row) {
     guests: row.guests,
     requests: row.requests,
     paymentMethod: row.payment_method,
+    paymentChoice: row.payment_choice ||
+      (["Pending Full Payment", "Paid in Full"].includes(row.payment_status) ||
+       row.payment_method === "Cash at Counter" ? "full" : "half"),
     depositAmount: row.deposit_amount,
-    amountDue: row.payment_method === "Cash at Counter" ? row.total : row.deposit_amount,
+    amountDue: row.deposit_amount ||
+      (row.payment_method === "Cash at Counter" ? row.total : row.deposit_amount),
     paymentStatus: row.payment_status,
     policyAcceptedAt: row.policy_accepted_at,
     policyVersion: row.policy_version,
@@ -495,6 +505,7 @@ function createReservationServer(options = {}) {
       guests INTEGER NOT NULL,
       requests TEXT NOT NULL,
       payment_method TEXT NOT NULL,
+      payment_choice TEXT,
       deposit_amount REAL NOT NULL,
       payment_status TEXT NOT NULL DEFAULT 'Pending Deposit',
       policy_accepted_at TEXT,
@@ -512,6 +523,7 @@ function createReservationServer(options = {}) {
     .all().map((column) => column.name));
   const migrations = [
     ["payment_method", "TEXT NOT NULL DEFAULT 'Not recorded'"],
+    ["payment_choice", "TEXT"],
     ["deposit_amount", "REAL NOT NULL DEFAULT 0"],
     ["payment_status", "TEXT NOT NULL DEFAULT 'Not recorded'"],
     ["policy_accepted_at", "TEXT"],
@@ -525,6 +537,16 @@ function createReservationServer(options = {}) {
       database.exec(`ALTER TABLE reservations ADD COLUMN ${column} ${definition}`);
     }
   }
+  database.exec(`
+    UPDATE reservations
+    SET payment_choice = CASE
+      WHEN payment_status IN ('Pending Full Payment', 'Paid in Full') THEN 'full'
+      WHEN payment_status IN ('Pending Deposit', 'Deposit Paid') THEN 'half'
+      WHEN payment_method = 'Cash at Counter' THEN 'full'
+      ELSE 'half'
+    END
+    WHERE payment_choice IS NULL OR payment_choice NOT IN ('half', 'full')
+  `);
   database.exec(`
     CREATE TABLE IF NOT EXISTS menu_items (
       id INTEGER PRIMARY KEY,
@@ -759,9 +781,9 @@ function createReservationServer(options = {}) {
             const result = database.prepare(`
               INSERT INTO reservations
                 (access_code, customer, contact, event_date, location, guests,
-                 requests, payment_method, deposit_amount, payment_status,
+                 requests, payment_method, payment_choice, deposit_amount, payment_status,
                  policy_accepted_at, policy_version, foods_json, total, created_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `).run(
               accessCode,
               reservation.customer,
@@ -771,8 +793,9 @@ function createReservationServer(options = {}) {
               reservation.guests,
               reservation.requests,
               reservation.paymentMethod,
+              reservation.paymentChoice,
               reservation.amountDue,
-              reservation.paymentMethod === "Cash at Counter"
+              reservation.paymentChoice === "full"
                 ? "Pending Full Payment"
                 : "Pending Deposit",
               reservation.policyAcceptedAt,
@@ -948,9 +971,8 @@ function createReservationServer(options = {}) {
         const row = database.prepare("SELECT * FROM reservations WHERE id = ?")
           .get(Number(paymentConfirmationMatch[1]));
         if (!row) return jsonResponse(response, 404, { error: "Reservation not found." });
-        const isCounterPayment = row.payment_method === "Cash at Counter";
-        const acceptableStatuses = isCounterPayment
-          ? ["Pending Full Payment", "Pending Deposit"]
+        const acceptableStatuses = row.payment_choice === "full"
+          ? ["Pending Full Payment"]
           : ["Pending Deposit"];
         if (row.archived_at || row.status !== "Pending" ||
             !acceptableStatuses.includes(row.payment_status)) {
@@ -961,7 +983,7 @@ function createReservationServer(options = {}) {
           SET status = 'Confirmed', payment_status = ?, deposit_paid_at = ?
           WHERE id = ?
         `).run(
-          isCounterPayment ? "Paid in Full" : "Deposit Paid",
+          row.payment_choice === "full" ? "Paid in Full" : "Deposit Paid",
           new Date().toISOString(),
           row.id
         );

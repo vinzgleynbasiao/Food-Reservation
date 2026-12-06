@@ -368,12 +368,94 @@ test("payment instructions include blank editable account details by method", as
   assert.equal(paymentDetails.accounts["Bank Transfer"].bankName, "");
   assert.equal(paymentDetails.accounts["Bank Transfer"].accountName, "");
   assert.equal(paymentDetails.accounts["Bank Transfer"].accountNumber, "");
-  assert.match(paymentDetails.instructions.GCash, /50% deposit/);
-  assert.match(paymentDetails.instructions["Bank Transfer"], /50% deposit/);
-  assert.match(paymentDetails.instructions["Cash at Counter"], /full amount/i);
+  assert.match(paymentDetails.instructions.GCash, /50% deposit or full payment/);
+  assert.match(paymentDetails.instructions["Bank Transfer"], /50% deposit or full payment/);
+  assert.match(paymentDetails.instructions["Cash at Counter"], /50% deposit or full payment/);
 });
 
-test("cash-at-counter reservations require and record full payment before completion", async () => {
+test("customers can choose half or full payment with every payment method", async () => {
+  const choiceApp = createReservationServer({
+    databasePath: ":memory:",
+    adminPassword,
+    semaphoreApiKey: "",
+  });
+  const choiceServer = choiceApp.server;
+  await new Promise((resolve) => choiceServer.listen(0, "127.0.0.1", resolve));
+  const choiceBaseUrl = `http://127.0.0.1:${choiceServer.address().port}`;
+
+  try {
+    const login = await fetch(`${choiceBaseUrl}/api/admin/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: adminPassword }),
+    });
+    assert.equal(login.status, 200);
+    const cookie = login.headers.get("set-cookie").split(";")[0];
+
+    for (const paymentMethod of ["GCash", "Bank Transfer", "Cash at Counter"]) {
+      for (const paymentChoice of ["half", "full"]) {
+        const create = await fetch(`${choiceBaseUrl}/api/reservations`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            customer: "Dine-in Customer",
+            contact: "09123456789",
+            date: "2099-12-31",
+            guests: 4,
+            paymentMethod,
+            paymentChoice,
+            policyAccepted: true,
+            foods: [{ name: "Siomai Silog", quantity: 1 }],
+          }),
+        });
+        assert.equal(create.status, 201);
+        const reservation = await create.json();
+        assert.equal(reservation.location, "Dine-in");
+        assert.equal(reservation.paymentChoice, paymentChoice);
+        assert.equal(reservation.amountDue, paymentChoice === "full" ? 55 : 27.5);
+        assert.equal(
+          reservation.paymentStatus,
+          paymentChoice === "full" ? "Pending Full Payment" : "Pending Deposit"
+        );
+
+        const confirm = await fetch(
+          `${choiceBaseUrl}/api/admin/reservations/${reservation.id}/confirm-payment`,
+          { method: "POST", headers: { Cookie: cookie } }
+        );
+        assert.equal(confirm.status, 200);
+        const confirmed = await confirm.json();
+        assert.equal(confirmed.status, "Confirmed");
+        assert.equal(
+          confirmed.paymentStatus,
+          paymentChoice === "full" ? "Paid in Full" : "Deposit Paid"
+        );
+      }
+    }
+
+    const invalidChoice = await fetch(`${choiceBaseUrl}/api/reservations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        customer: "Dine-in Customer",
+        contact: "09123456789",
+        date: "2099-12-31",
+        guests: 4,
+        paymentMethod: "Cash at Counter",
+        paymentChoice: "quarter",
+        policyAccepted: true,
+        foods: [{ name: "Siomai Silog", quantity: 1 }],
+      }),
+    });
+    assert.equal(invalidChoice.status, 400);
+  } finally {
+    await new Promise((resolve, reject) => {
+      choiceServer.close((error) => error ? reject(error) : resolve());
+    });
+    choiceApp.closeDatabase();
+  }
+});
+
+test("cash-at-counter reservations can choose full payment and complete", async () => {
   const cashApp = createReservationServer({
     databasePath: ":memory:",
     adminPassword,
@@ -391,9 +473,9 @@ test("cash-at-counter reservations require and record full payment before comple
         customer: "Cash Customer",
         contact: "09123456789",
         date: "2099-12-31",
-        location: "Test Venue",
         guests: 4,
         paymentMethod: "Cash at Counter",
+        paymentChoice: "full",
         policyAccepted: true,
         foods: [{ name: "Siomai Silog", quantity: 1 }],
       }),
@@ -403,6 +485,7 @@ test("cash-at-counter reservations require and record full payment before comple
     assert.equal(reservation.total, 55);
     assert.equal(reservation.amountDue, reservation.total);
     assert.equal(reservation.depositAmount, reservation.total);
+    assert.equal(reservation.paymentChoice, "full");
     assert.equal(reservation.paymentStatus, "Pending Full Payment");
 
     const login = await fetch(`${cashBaseUrl}/api/admin/login`, {
@@ -1034,8 +1117,68 @@ test("existing reservations databases are migrated without losing bookings", asy
     assert.equal(reservation.customer, "Existing Customer");
     assert.equal(reservation.depositAmount, 0);
     assert.equal(reservation.paymentStatus, "Not recorded");
+    assert.equal(reservation.paymentChoice, "half");
     assert.equal(reservation.preparedAt, null);
     assert.equal(reservation.archivedAt, null);
+  } finally {
+    if (migratedServer?.listening) await new Promise((resolve) => migratedServer.close(resolve));
+    if (migratedApp) migratedApp.closeDatabase();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("existing payment statuses migrate to their matching half or full choice", async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "food-reservation-payment-migration-"));
+  const databasePath = path.join(directory, "reservations.sqlite");
+  const database = new DatabaseSync(databasePath);
+  database.exec(`
+    CREATE TABLE reservations (
+      id INTEGER PRIMARY KEY,
+      access_code TEXT NOT NULL UNIQUE,
+      customer TEXT NOT NULL,
+      contact TEXT NOT NULL,
+      event_date TEXT NOT NULL,
+      location TEXT NOT NULL,
+      guests INTEGER NOT NULL,
+      requests TEXT NOT NULL,
+      payment_method TEXT NOT NULL,
+      deposit_amount REAL NOT NULL,
+      payment_status TEXT NOT NULL,
+      foods_json TEXT NOT NULL,
+      total INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'Pending',
+      created_at TEXT NOT NULL
+    );
+    INSERT INTO reservations
+      (access_code, customer, contact, event_date, location, guests, requests,
+       payment_method, deposit_amount, payment_status, foods_json, total, created_at)
+    VALUES
+      ('OLDHALF001', 'Half Customer', '09123456789', '2099-12-31', 'Venue',
+       2, '', 'GCash', 50, 'Pending Deposit', '[]', 100, '2026-01-01T00:00:00.000Z'),
+      ('OLDFULL001', 'Full Customer', '09123456789', '2099-12-31', 'Venue',
+       2, '', 'Cash at Counter', 100, 'Pending Full Payment', '[]', 100, '2026-01-01T00:00:00.000Z');
+  `);
+  database.close();
+
+  let migratedApp;
+  let migratedServer;
+  try {
+    migratedApp = createReservationServer({ databasePath, adminPassword });
+    migratedServer = migratedApp.server;
+    await new Promise((resolve) => migratedServer.listen(0, "127.0.0.1", resolve));
+    const rootUrl = `http://127.0.0.1:${migratedServer.address().port}/api/reservations`;
+
+    const halfResponse = await fetch(`${rootUrl}/OLDHALF001`);
+    assert.equal(halfResponse.status, 200);
+    const halfReservation = await halfResponse.json();
+    assert.equal(halfReservation.paymentChoice, "half");
+    assert.equal(halfReservation.amountDue, 50);
+
+    const fullResponse = await fetch(`${rootUrl}/OLDFULL001`);
+    assert.equal(fullResponse.status, 200);
+    const fullReservation = await fullResponse.json();
+    assert.equal(fullReservation.paymentChoice, "full");
+    assert.equal(fullReservation.amountDue, 100);
   } finally {
     if (migratedServer?.listening) await new Promise((resolve) => migratedServer.close(resolve));
     if (migratedApp) migratedApp.closeDatabase();
